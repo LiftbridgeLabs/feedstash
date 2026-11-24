@@ -41,6 +41,11 @@ COPY CHANGELOG.md ./
 COPY clients/extension ./clients/extension
 COPY --from=email-worker /out/feedstash-email-worker.js ./clients/email-worker/feedstash-email-worker.js
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh && mkdir -p /data
+# The base image ships Python's standard library without its compiled files, and nothing is compiled while
+# running (PYTHONDONTWRITEBYTECODE), so every new Python process compiled what it imported: about 2 seconds of
+# processor for the health check below, every 30 seconds, and past its limit on a server held to half a
+# processor. Compiled once here instead. site-packages is left out: pip compiled it when installing.
+RUN python -m compileall -q -x 'site-packages' "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')" app
 
 VOLUME ["/data"]
 EXPOSE 8672
