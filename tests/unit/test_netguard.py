@@ -271,13 +271,14 @@ def test_a_server_that_decides_for_itself_is_asked_before_each_fetch(deciding):
         netguard.checked_addresses("192.168.1.20", 993)
 
 
-def test_when_the_answer_cant_be_worked_out_the_last_one_stands(deciding):
-    deciding["public_only"] = RuntimeError("database is locked")
-    with pytest.raises(netguard.BlockedAddress):  # nothing answered yet: public addresses only
-        run(netguard.check_host("10.0.0.5"))
+def test_when_the_answer_cant_be_worked_out_private_addresses_are_refused(deciding):
     deciding["public_only"] = False
     run(netguard.check_host("10.0.0.5"))
     deciding["public_only"] = RuntimeError("database is locked")
+    with pytest.raises(netguard.BlockedAddress):  # not the last answer: that could be from before a second account
+        run(netguard.check_host("10.0.0.5"))
+    run(netguard.check_host("93.184.216.34"))
+    deciding["public_only"] = False
     run(netguard.check_host("10.0.0.5"))
 
 

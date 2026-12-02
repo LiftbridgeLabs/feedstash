@@ -25,6 +25,7 @@ import functools
 import ipaddress
 import logging
 import socket
+import threading
 from collections.abc import Callable
 
 import httpcore
@@ -56,15 +57,22 @@ def configure(*, public_only: bool, refuse: str = "", decide: Callable[[], bool]
     _is_own.cache_clear()
 
 
+_deciding = threading.Lock()
+
+
 def _refresh() -> None:
-    """Asks `decide` again. Blocking. If it can't answer, the last answer stands."""
+    """Asks `decide` again. Blocking. One at a time, so an answer read earlier is never stored over a later one.
+    If it can't answer (the database is busy or broken), public addresses only until it can: a guess the other
+    way could let a shared server's accounts onto its network."""
     global _public_only
     if _decide is None:
         return
-    try:
-        _public_only = bool(_decide())
-    except Exception:
-        log.exception("Couldn't work out whether private addresses may be fetched; keeping the last answer")
+    with _deciding:
+        try:
+            _public_only = bool(_decide())
+        except Exception:
+            _public_only = True
+            log.exception("Couldn't work out whether private addresses may be fetched; refusing them for now")
 
 
 @functools.lru_cache(maxsize=4096)

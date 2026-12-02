@@ -48,12 +48,14 @@ export function wireFetching(root) {
   root.addEventListener('change', async (e) => {
     if (!e.target.matches('[data-fetching="allow"]')) return;
     const section = e.target.closest('[data-fetching-section]');
+    e.target.disabled = true; // one change at a time: a second click can't race the first one's answer
     try {
       const info = await api('PUT', '/api/admin/fetching', { allow_private: e.target.checked });
       $('[data-fetching-body]', section).innerHTML = body(info);
       toast(info.allow_private ? 'Private addresses allowed' : 'Private addresses no longer allowed');
     } catch (err) {
       e.target.checked = !e.target.checked;
+      e.target.disabled = false;
       toast(err.message, { error: true });
     }
   });

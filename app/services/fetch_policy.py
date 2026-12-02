@@ -12,7 +12,6 @@ from app.clock import now
 from app.db import Database
 from app.db.repositories import app_settings as app_settings_repo
 from app.db.repositories import invites as invites_repo
-from app.db.repositories import users as users_repo
 from app.settings import Settings
 
 ALLOW_PRIVATE = "fetch.allow_private"
@@ -28,7 +27,7 @@ class FetchPolicy:
 
 def current(db: Database, settings: Settings) -> FetchPolicy:
     with db.transaction() as conn:
-        shared = users_repo.count(conn) > 1 or invites_repo.any_pending(conn, now=now())
+        shared = invites_repo.shared(conn, now=now())
         allow = app_settings_repo.get_all(conn, ALLOW_PRIVATE).get(ALLOW_PRIVATE) == "1"
     if settings.fetch_public_only is not None:
         return FetchPolicy(settings.fetch_public_only, True, shared, allow)

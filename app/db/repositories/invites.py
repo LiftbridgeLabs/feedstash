@@ -45,9 +45,14 @@ def pending(conn: sqlite3.Connection, *, now: int) -> list[Invite]:
     return [Invite(**dict(row)) for row in rows]
 
 
-def any_pending(conn: sqlite3.Connection, *, now: int) -> bool:
-    row = conn.execute("SELECT 1 FROM invites WHERE used_at IS NULL AND expires_at > ? LIMIT 1", (now,)).fetchone()
-    return row is not None
+def shared(conn: sqlite3.Connection, *, now: int) -> bool:
+    """Whether the server is more than one person's: a second account, or an invite waiting for one. One
+    statement, so an invite being used at that moment is seen as one or the other, never as neither."""
+    row = conn.execute(
+        """SELECT (SELECT COUNT(*) FROM users) > 1
+               OR EXISTS (SELECT 1 FROM invites WHERE used_at IS NULL AND expires_at > ?) AS shared""", (now,)
+    ).fetchone()
+    return bool(row["shared"])
 
 
 def usable(conn: sqlite3.Connection, token: str, *, now: int) -> Invite:
