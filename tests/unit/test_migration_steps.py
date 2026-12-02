@@ -148,3 +148,17 @@ def test_items_saved_before_the_change_log_are_in_it_least_recently_changed_firs
     conn.commit()
     migrations.apply(conn)
     assert [row[0] for row in conn.execute("SELECT item_id FROM stash_changes ORDER BY seq")] == [2, 1]
+
+
+@pytest.mark.parametrize("accounts, kept", [(1, False), (2, True)])
+def test_a_server_that_already_had_several_accounts_keeps_fetching_private_addresses(accounts, kept):
+    conn = memory_db()
+    for number, script in enumerate(migrations.MIGRATIONS[:27], start=1):
+        conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {number};\nCOMMIT;")
+    for n in range(accounts):
+        conn.execute("INSERT INTO users (sub, email, created_at) VALUES (?, ?, 0)", (f"s{n}", f"{n}@example.com"))
+    conn.commit()
+
+    migrations.apply(conn)
+    saved = conn.execute("SELECT value FROM app_settings WHERE key = 'fetch.allow_private'").fetchone()
+    assert (saved is not None and saved["value"] == "1") is kept

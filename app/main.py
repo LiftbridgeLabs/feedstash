@@ -10,9 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import netguard
+from app import netguard, tempdir
 from app.crypto import SecretBox
-from app.services import account_transfer
+from app.services import account_transfer, fetch_policy
 from app.services.passkeys import CEREMONY_SECONDS as PASSKEY_SECONDS
 from app.storage import Storage
 from app.db import Database
@@ -34,6 +34,7 @@ from app.web.api import feeds as feeds_api
 from app.web.api import folders as folders_api
 from app.web.api import greader as greader_api
 from app.web.api import imports as imports_api
+from app.web.api import fetching as fetching_api
 from app.web.api import logs as logs_api
 from app.web.api import sign_in as sign_in_api
 from app.web.api import mail as mail_api
@@ -59,11 +60,18 @@ MAX_REQUEST_BYTES = 32 * 1024 * 1024
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     _configure_logging()
-    netguard.configure(public_only=settings.fetch_public_only, refuse=settings.fetch_refuse)
     log_files = LogFiles(settings.database_path.parent / "logs")
     log_default = LogSettings(requests=settings.log_requests)
     log_files.apply(log_default)
+    tempdir.ensure(settings.database_path.parent / "tmp")
     db = Database(settings.database_path)
+    if settings.fetch_public_only is None:
+        # The server decides for itself, and the answer changes with its accounts. Until it's first asked (the
+        # database may not exist yet), only public addresses.
+        netguard.configure(public_only=True, refuse=settings.fetch_refuse,
+                           decide=lambda: fetch_policy.current(db, settings).public_only)
+    else:
+        netguard.configure(public_only=settings.fetch_public_only, refuse=settings.fetch_refuse)
     secret_key = resolve_secret_key(settings)
     secrets = SecretBox(secret_key)
     sign_in = SignIn(settings, secrets)
@@ -135,7 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         pages.router, auth.router, tree_api.router, articles_api.router, folders_api.router, feeds_api.router,
         opml_api.router, imports_api.router, stash_api.router, stash_api.uploads_router, stash_organize_api.router,
-        mail_api.router, tokens_api.router, accounts_api.router, updates_api.router, logs_api.router, sign_in_api.router, email_settings_api.router,
+        mail_api.router, tokens_api.router, accounts_api.router, updates_api.router, logs_api.router, fetching_api.router, sign_in_api.router, email_settings_api.router,
         two_step_api.router, passkeys_api.router,
     ):
         app.include_router(router)

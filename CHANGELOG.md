@@ -5,12 +5,27 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 
 ## Unreleased
 
+### New
+- **A shared server keeps its accounts off your home network.** Once a server has a second account, or an invite
+  waiting, feeds, saved pages and mailboxes are fetched only at public internet addresses, so nobody with an
+  account can point one at your router or another app at home. Your own server with one account works as before.
+  To let everyone follow feeds on your network, turn on Settings → Admin → Private addresses.
+
+### Fixes
+- **Download everything works in a locked-down container.** A container run with its own files read-only and no
+  temporary folder failed the export with a server error; FeedStash now uses its data folder instead.
+- The Docker image starts its health check and commands faster.
+
 ### Settings
-- `FETCH_PUBLIC_ONLY`: feeds, saved pages and connected mailboxes only at public internet addresses, never on the
-  server's own network. For a server whose accounts belong to people who shouldn't reach that network. Off by
-  default: leave it off to follow feeds on your own network.
+- `FETCH_PUBLIC_ONLY`: `true` fetches feeds, saved pages and connected mailboxes only at public internet addresses,
+  never on the server's own network; `false` always allows the server's network. Not set, FeedStash decides as
+  described above. Either value hides the choice in Settings.
 - `FETCH_REFUSE`: more addresses or networks never to fetch, for the public address of the machine or router in
-  front of such a server.
+  front of a server that fetches only public addresses.
+
+### After you update
+- A server that already had more than one account keeps fetching private addresses, so nothing you follow stops.
+  If nobody needs feeds on your own network, turn it off under Settings → Admin → Private addresses.
 
 ## 1.1.0
 

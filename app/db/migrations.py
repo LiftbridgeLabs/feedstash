@@ -495,6 +495,13 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_passkeys_user ON passkeys(user_id);
     """,
+    # 28: a server with more than one account now fetches only public addresses unless an admin allows private
+    # ones. Servers that already had several accounts keep fetching what they did (a feed on the home network
+    # mustn't stop with an update); their admins can turn it off in Settings → Admin.
+    """
+    INSERT OR IGNORE INTO app_settings (key, value)
+    SELECT 'fetch.allow_private', '1' WHERE (SELECT COUNT(*) FROM users) > 1;
+    """,
 ]
 
 

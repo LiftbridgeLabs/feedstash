@@ -11,6 +11,10 @@ machine, so a feed or saved link can't be aimed at the machine itself, its neigh
 same router. A public address the machine is reached at but doesn't hold itself (a container's host, a router) can't
 be told apart from any other; `refuse` (the FETCH_REFUSE setting) names those.
 
+When FETCH_PUBLIC_ONLY isn't set, the server decides for itself (`decide`): public addresses only once it has more
+than one account, unless an admin allows private ones. That answer can change while the server runs, so it's asked
+for again before each fetch.
+
 Two checks: each request's host before it's sent (redirects included), for a clear error early; and the address
 actually connected to, resolved once and checked at that moment. Without the second, a name could resolve to an
 ordinary address for the first check and to the metadata service for the connection (DNS rebinding).
@@ -19,7 +23,9 @@ ordinary address for the first check and to the metadata service for the connect
 import asyncio
 import functools
 import ipaddress
+import logging
 import socket
+from collections.abc import Callable
 
 import httpcore
 import httpx
@@ -27,7 +33,10 @@ import httpx
 _ALSO_BLOCKED = {ipaddress.ip_address("100.100.100.200"), ipaddress.ip_address("fd00:ec2::254")}
 
 
+log = logging.getLogger("feedstash.netguard")
+
 _public_only = False
+_decide: Callable[[], bool] | None = None
 _refused: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
 
 
@@ -36,12 +45,26 @@ def parse_refused(text: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Netw
     return tuple(ipaddress.ip_network(part, strict=False) for part in text.replace(",", " ").split())
 
 
-def configure(*, public_only: bool, refuse: str = "") -> None:
-    """Set once at startup from the settings."""
-    global _public_only, _refused
+def configure(*, public_only: bool, refuse: str = "", decide: Callable[[], bool] | None = None) -> None:
+    """Set once at startup from the settings. With `decide`, `public_only` is only where things start: `decide`
+    is asked before each fetch whether it's public addresses only right now. It reads the database, so it's
+    called from a thread."""
+    global _public_only, _decide, _refused
     _public_only = public_only
+    _decide = decide
     _refused = parse_refused(refuse)
     _is_own.cache_clear()
+
+
+def _refresh() -> None:
+    """Asks `decide` again. Blocking. If it can't answer, the last answer stands."""
+    global _public_only
+    if _decide is None:
+        return
+    try:
+        _public_only = bool(_decide())
+    except Exception:
+        log.exception("Couldn't work out whether private addresses may be fetched; keeping the last answer")
 
 
 @functools.lru_cache(maxsize=4096)
@@ -57,6 +80,8 @@ def _is_own(address: str) -> bool:
 
 
 def public_only() -> bool:
+    """Blocking when the server decides for itself: call it from a thread."""
+    _refresh()
     return _public_only
 
 
@@ -100,15 +125,18 @@ def _refusal(host: str, addresses: list[str] | None = None) -> BlockedAddress:
         if addresses is None:
             return BlockedAddress(f"This FeedStash doesn't fetch {host}")
         return BlockedAddress(f"This FeedStash doesn't fetch the address {host} points to")
+    # Only where the server decided this for itself can an admin change it in the app.
+    hint = ". An admin can allow private ones in Settings → Admin" if _decide is not None else ""
     if addresses is None:
-        return BlockedAddress(f"This FeedStash only fetches public addresses, and {host} isn't one")
-    return BlockedAddress(f"This FeedStash only fetches public addresses ({host} points to a private one)")
+        return BlockedAddress(f"This FeedStash only fetches public addresses, and {host} isn't one{hint}")
+    return BlockedAddress(f"This FeedStash only fetches public addresses ({host} points to a private one){hint}")
 
 
 def checked_addresses(host: str, port: int) -> list[str]:
     """For connections that aren't HTTP (a mailbox): the addresses `host` resolves to, resolved once, or
     BlockedAddress if any is one FeedStash doesn't connect to. Blocking: call it from a thread. Connect to one of
     the addresses returned, not to the name again, or the name could point somewhere else the second time."""
+    _refresh()
     if _blocked(host):
         raise _refusal(host)
     if _is_address(host):
@@ -129,6 +157,8 @@ async def _resolve(host: str) -> list[str]:
 
 async def check_host(host: str) -> None:
     """Raises BlockedAddress if `host` is, or resolves to, an address FeedStash doesn't fetch."""
+    if _decide is not None:
+        await asyncio.to_thread(_refresh)
     if _blocked(host):
         raise _refusal(host)
     try:

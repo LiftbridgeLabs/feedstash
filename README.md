@@ -149,7 +149,7 @@ All settings are environment variables (see `.env.example`).
 | `ACCOUNT_LIMIT` | `0` | How many accounts the server takes, counting invites not yet used; `0` for no limit. Add account, invites and first-time Google or single sign-on sign-ins stop at the limit. |
 | `STORAGE_LIMIT_GB` | `0` | How much the database and uploaded pictures may take. At the limit, new stash saves, pictures and imports stop with a message (feeds keep updating, and their cleanup keeps them in bounds), and Settings shows how much is used. `0` for no limit. |
 | `EMAIL_DAILY_LIMIT` | `0` | How many emails (password-reset links, invites, test messages) the server sends in a day, counted in UTC; `0` for no limit. Past it, sending waits until the next day and says so. For hosts whose servers share one sending account. |
-| `FETCH_PUBLIC_ONLY` | `false` | Feeds, saved pages and connected mailboxes only at public internet addresses: nothing on the server's own network, and no address the server itself holds. Turn it on for a server whose accounts belong to people who shouldn't be able to reach that network. Leave it off to follow feeds on your own network. |
+| `FETCH_PUBLIC_ONLY` | *(not set)* | Whether feeds, saved pages and connected mailboxes are fetched only at public internet addresses: nothing on the server's own network, and no address the server itself holds. Not set, FeedStash decides: your own network works while the server has one account, and stops once there's a second account or an invite waiting, unless an admin allows it under Settings → Admin → Private addresses. `true` or `false` settles it either way and hides that choice. |
 | `FETCH_REFUSE` | | More addresses or networks FeedStash never fetches, comma-separated, like `203.0.113.7, 2001:db8::/48`. `FETCH_PUBLIC_ONLY` already refuses the addresses the server itself holds; a container can't see the public address of the machine it runs on, or of a router in front of it, so name those here. |
 | `MANAGED` | `false` | For a server you run for someone else: hides Sending email and Sign-in from its admins (and refuses changes to them) and turns off the update notice, since you set those in the server's settings and update it yourself. Accounts, invites and Logs stay with its admins. |
 | `SMTP_HOST` | | The SMTP server that sends email (Forgot password?, invites), like `mail.smtp2go.com`. Or set email up in Settings → Admin → Sending email, which takes its place. |
@@ -167,6 +167,86 @@ All settings are environment variables (see `.env.example`).
 | `SCHEDULER_ENABLED` | `true` | Fetch feeds on a timer. Off is only for tests. |
 
 `FEEDSTASH_VERSION` is set by the image to its release; it's what the sidebar and `/api/health` show.
+
+## Deploying
+
+The image runs on amd64 and arm64. It starts as root just long enough to give `/data` to `PUID:PGID` (only when the owner is wrong), then runs the app as that user.
+
+To lock the container down instead, start it as the user itself with its own files read-only (`--user 1000:1000 --read-only`): only the data folder needs to be writable.
+
+### unRAID
+
+Use the template in `deploy/unraid/feedstash.xml`: copy it to `/boot/config/plugins/dockerMan/templates-user/my-feedstash.xml`, then **Docker → Add Container** and pick **feedstash**. Google and single sign-on are set up after install, in **Settings → Admin → Sign-in**, so the template leaves out the server settings for them; add `GOOGLE_*`, `OIDC_*` or `ALLOWED_*` as variables if you'd rather set sign-in on the server. Or add the container by hand:
+
+| Field | Value |
+|---|---|
+| Repository | `liftbridgelabs/feedstash:latest` |
+| Port | container `8672` → any free host port |
+| Path | container `/data` → `/mnt/cache/appdata/feedstash` |
+| Variables | `BASE_URL`, `PUID=99`, `PGID=100`, plus any sign-in settings |
+
+Point `/data` at a pool (`/mnt/cache/...`), not `/mnt/user/...`: SQLite doesn't do well on the `/mnt/user` FUSE layer, and make sure the mover doesn't move the appdata share. To update: **Docker → feedstash → Force update**.
+
+### Synology and other NAS
+
+In **Container Manager → Project**, create a project from this compose file, change the volume to a folder such as `/volume1/docker/feedstash:/data`, and set `PUID`/`PGID` to the owner of that folder (run `id your-user` over SSH; on Synology the group is usually `100`).
+
+### A Linux server behind a reverse proxy
+
+```bash
+cp .env.example .env    # BASE_URL=https://feedstash.example.com
+docker compose up -d
+```
+
+Point the proxy at port 8672. Caddy:
+
+```
+feedstash.example.com {
+    reverse_proxy localhost:8672
+}
+```
+
+With Nginx Proxy Manager, add a proxy host for the container's IP and port 8672 and request a certificate; websockets aren't needed. The image trusts `X-Forwarded-For` only from private networks, which is where a proxy like this runs, so nothing needs setting. If your proxy reaches FeedStash from a public address instead (a proxy on a VPS in front of a home server), set `FORWARDED_ALLOW_IPS` to that address.
+
+To use FeedStash both through the proxy and directly at home, list both addresses, the proxy's first: `BASE_URL=https://feedstash.example.com,http://192.168.1.50:8672`. You stay signed in on each, and the cookie is `Secure` on the https one. (Pointing the domain at the proxy from inside your network too, with local DNS, gives you one https address everywhere, which Google sign-in needs.)
+
+### Windows and macOS
+
+Install Docker Desktop and use the compose file as above. Keep the named volume (`feedstash-data`) rather than a Windows folder for `/data`: SQLite is much happier on it.
+
+### Backups and updates
+
+Back up while it runs:
+
+```bash
+docker exec feedstash python -m app.cli backup /data/backups/feedstash-$(date +%F).db
+```
+
+Then copy `/data/backups/` and `/data/uploads/` somewhere safe. Or stop the container and copy the whole `/data` folder.
+
+To update, pull the new image and recreate the container (`docker compose pull && docker compose up -d`, or Force update on unRAID). Database changes are applied automatically on start; take a backup first.
+
+**Trying what's coming.** `liftbridgelabs/feedstash:develop` is the newest work, rebuilt whenever it changes and after its tests pass. It's for a test server, not the one you rely on: it hasn't had a release's testing, and once it has changed your database an older release may not start on that data again. Run it on its own data folder (a copy of yours is fine). `latest` and the numbered tags only change with a release.
+
+**Logs.** FeedStash keeps its own log files in `/data/logs`, rotated by size, and admins choose under **Settings → Admin → Logs** how detailed they are, which requests get a line, how big a file gets and how many old ones to keep; the latest lines can be read and the whole log downloaded there too. The container's own output (`docker logs`) only gets warnings, errors and start-up lines, so it stays small however Docker is set up.
+
+Each release's notes are in [`CHANGELOG.md`](CHANGELOG.md) and on the [Releases page](https://github.com/LiftbridgeLabs/feedstash/releases) (watch the repository for releases to hear about them). Check **Before you update** for anything to do first, like taking a backup. After an update, admins see what changed the first time they open FeedStash, and the version in the sidebar says when a newer release is out.
+
+Other admin commands: `create-account`, `set-password`, `turn-off-two-step`, `list-accounts` (`docker exec feedstash python -m app.cli --help`).
+
+### What FeedStash fetches, and for whom
+
+FeedStash fetches web addresses on your behalf: feeds you follow, and the pages behind links you save. On a server
+with one account it fetches anything on your own network, because people follow feeds there.
+
+A fetch can be aimed anywhere, so **an account that can reach your network can read what answers on it** (a saved
+link's copy shows what came back). So once a server has a second account, or an invite waiting, FeedStash fetches
+only public internet addresses. Feeds on your own network stop updating and say why. To allow them for everyone,
+an admin turns on **Settings → Admin → Private addresses**: fine for a household that trusts each other, not for
+people you wouldn't let onto your network. `FETCH_PUBLIC_ONLY` settles it either way from the server's settings.
+
+The one thing it never fetches, for anyone, is a link-local address (169.254.x.x, fe80::), where cloud metadata
+services hand out credentials.
 
 ## Deploying
 

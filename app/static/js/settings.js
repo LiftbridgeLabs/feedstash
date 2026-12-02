@@ -10,6 +10,7 @@ import { showShortcuts } from './shortcuts.js';
 import { renderNav } from './sidebar.js';
 import { emailSectionHTML, loadEmail, wireEmail } from './emailsettings.js';
 import { moveSectionHTML, wireMove } from './move.js';
+import { fetchingSectionHTML, loadFetching, wireFetching } from './fetchsettings.js';
 import { loadLogs, logsSectionHTML, wireLogs } from './logsettings.js';
 import { loadSignIn, signInSectionHTML, wireSignIn } from './signinsettings.js';
 import { loadTagSettings, tagsSectionHTML, wireTagSettings } from './tagsettings.js';
@@ -230,6 +231,8 @@ export function showSettings({ switching = false } = {}) {
     ${card(signInSectionHTML())}
 
     ${card(emailSectionHTML())}
+
+    ${card(fetchingSectionHTML())}
 
     ${card(logsSectionHTML())}
 
@@ -477,9 +480,16 @@ async function loadAbout() {
 
 /* ---- accounts (admins) */
 
+/** The Private addresses card depends on how many accounts and invites there are, so it follows both lists. On a
+    managed server whoever hosts it decides, and the card stays hidden. */
+function refreshFetching() {
+  if (server && !server.managed) loadFetching(els.settings);
+}
+
 async function loadAccounts() {
   const box = $('[data-account-list]', els.settings);
   if (!box) return;
+  refreshFetching();
   try {
     const accounts = await api('GET', '/api/accounts');
     const add = $('[data-account-add]', els.settings); // no room: nothing to offer
@@ -511,6 +521,7 @@ const INVITE_DAYS = [[1, '1 day'], [7, '1 week'], [30, '30 days']];
 async function loadInvites() {
   const box = $('[data-invite-list]', els.settings);
   if (!box) return;
+  refreshFetching();
   try {
     const invites = await api('GET', '/api/invites');
     box.innerHTML = invites.length ? `<h4>Waiting to be used</h4><div class="table-wrap"><table class="org-table">
@@ -841,6 +852,7 @@ export function wireSettings() {
   wirePasskeys(els.settings);
   wireMove(els.settings);
   wireLogs(els.settings);
+  wireFetching(els.settings);
   wireSignIn(els.settings);
   wireRules(els.settings);
   wireMutedWords(els.settings);

@@ -286,3 +286,13 @@ def test_a_managed_server_hides_what_its_host_looks_after(browser_page, start_se
       .every((s) => !document.querySelector(s) || document.querySelector(s).hidden)""") is True
     assert page.wait_for("document.querySelector('[data-logs-section]')?.hidden === false")  # logs stay theirs
     assert not page.errors, page.errors
+
+
+def test_admins_see_what_decides_private_addresses(reader):
+    # The test server sets FETCH_PUBLIC_ONLY itself (its feeds are on this machine), so the card says so and offers
+    # no choice. The choice itself is tested in tests/test_private_addresses.py.
+    reader.js("location.hash = '#/settings/admin'")
+    card = "document.querySelector('[data-fetching-section]')"
+    assert reader.wait_for(f"{card} && !{card}.hidden && {card}.textContent.includes('on its own network too')")
+    assert reader.js(f"{card}.textContent.includes('FETCH_PUBLIC_ONLY')") is True
+    assert reader.js("document.querySelector('[data-fetching=allow]')") is None

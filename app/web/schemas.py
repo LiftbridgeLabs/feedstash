@@ -38,6 +38,16 @@ class LogSettingsOut(LogSettingsIn):
     directory: str  # where the files are, inside the container
 
 
+class FetchingIn(BaseModel):
+    allow_private: bool
+
+
+class FetchingOut(FetchingIn):
+    public_only: bool  # what's in force now
+    fixed: bool  # set by FETCH_PUBLIC_ONLY; nothing here changes it
+    shared: bool  # more than one account, or an invite waiting
+
+
 class LogLinesOut(BaseModel):
     lines: list[str]  # the newest last
 

@@ -45,6 +45,11 @@ def pending(conn: sqlite3.Connection, *, now: int) -> list[Invite]:
     return [Invite(**dict(row)) for row in rows]
 
 
+def any_pending(conn: sqlite3.Connection, *, now: int) -> bool:
+    row = conn.execute("SELECT 1 FROM invites WHERE used_at IS NULL AND expires_at > ? LIMIT 1", (now,)).fetchone()
+    return row is not None
+
+
 def usable(conn: sqlite3.Connection, token: str, *, now: int) -> Invite:
     """The invite behind a link's token, if it can still be used."""
     row = conn.execute(

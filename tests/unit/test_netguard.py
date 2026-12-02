@@ -240,3 +240,50 @@ def test_a_refused_list_that_is_not_addresses_stops_the_server_starting_with_a_r
 
     with pytest.raises(ValidationError, match="FETCH_REFUSE takes addresses or networks"):
         Settings(secret_key="x" * 40, fetch_refuse="not-an-address")
+
+
+# FETCH_PUBLIC_ONLY not set: the server decides for itself, and is asked again before each fetch.
+
+
+@pytest.fixture
+def deciding():
+    answer = {"public_only": True}
+
+    def decide() -> bool:
+        if isinstance(answer["public_only"], Exception):
+            raise answer["public_only"]
+        return answer["public_only"]
+
+    netguard.configure(public_only=True, decide=decide)
+    yield answer
+    netguard.configure(public_only=False)
+
+
+def test_a_server_that_decides_for_itself_is_asked_before_each_fetch(deciding):
+    with pytest.raises(netguard.BlockedAddress, match="An admin can allow private ones in Settings → Admin"):
+        run(netguard.check_host("192.168.1.20"))
+    deciding["public_only"] = False
+    run(netguard.check_host("192.168.1.20"))
+    assert netguard.checked_addresses("192.168.1.20", 993) == ["192.168.1.20"]
+    assert netguard.public_only() is False
+    deciding["public_only"] = True
+    with pytest.raises(netguard.BlockedAddress):
+        netguard.checked_addresses("192.168.1.20", 993)
+
+
+def test_when_the_answer_cant_be_worked_out_the_last_one_stands(deciding):
+    deciding["public_only"] = RuntimeError("database is locked")
+    with pytest.raises(netguard.BlockedAddress):  # nothing answered yet: public addresses only
+        run(netguard.check_host("10.0.0.5"))
+    deciding["public_only"] = False
+    run(netguard.check_host("10.0.0.5"))
+    deciding["public_only"] = RuntimeError("database is locked")
+    run(netguard.check_host("10.0.0.5"))
+
+
+def test_the_setting_left_blank_means_the_server_decides():
+    from app.settings import Settings
+
+    assert Settings(secret_key="x" * 40, fetch_public_only="").fetch_public_only is None
+    assert Settings(secret_key="x" * 40, fetch_public_only="true").fetch_public_only is True
+    assert Settings(secret_key="x" * 40, fetch_public_only="false").fetch_public_only is False

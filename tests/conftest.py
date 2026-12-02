@@ -92,6 +92,9 @@ def launch_server(directory: Path, db_path: Path | None = None, **env: str) -> R
         "SECRET_KEY": "test-secret-key",
         "PAGE_CAPTURE": "false",  # tests save example.com links; only page tests turn fetching on
         "UPDATE_CHECK": "false",  # never ask GitHub from a test
+        # The tests' feeds and pages are served from this machine, and some tests have several accounts. The rule
+        # a server follows when this isn't set is tested in tests/test_private_addresses.py (FETCH_PUBLIC_ONLY="").
+        "FETCH_PUBLIC_ONLY": "false",
         **env,
     }
     # A test can list extra addresses around the server's own, e.g. BASE_URL="https://x.example.com,{server}", and

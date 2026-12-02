@@ -95,15 +95,22 @@ class Settings(BaseSettings):
     # tomorrow. For a host whose servers share one sending account. 0 for no limit.
     email_daily_limit: int = Field(default=0, ge=0)
     # Feeds, saved pages and mailboxes only at public addresses: nothing on the server's own network, the machine
-    # itself included. For a server whose accounts belong to people who shouldn't reach that network. Off by
-    # default, since people who run their own server follow feeds on it.
-    fetch_public_only: bool = False
+    # itself included. Not set, the server decides for itself: private addresses are fetched while it has one
+    # account (people follow feeds on their own network) and refused once it has a second account or an invite
+    # waiting, unless an admin allows them in Settings → Admin. true or false settles it either way.
+    fetch_public_only: bool | None = None
     # More addresses or networks never to fetch, comma-separated: public ones the server is reached at but doesn't
     # hold itself (the host of its container, a router), which FETCH_PUBLIC_ONLY can't recognize.
     fetch_refuse: str = ""
     # Which requests get a line in the log: all, changes (saves, edits and failures; the default), errors or none.
     # Health checks and page loads add up to thousands of lines a day, so only "all" logs them.
     log_requests: Literal["all", "changes", "errors", "none"] = "changes"
+
+    @field_validator("fetch_public_only", mode="before")
+    @classmethod
+    def _empty_means_not_set(cls, value: object) -> object:
+        # Docker templates pass a variable that was left blank as an empty string.
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("fetch_refuse")
     @classmethod

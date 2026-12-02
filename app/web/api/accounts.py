@@ -1,5 +1,6 @@
 """Your own password and preferences, and (for admins) everyone who can sign in."""
 
+import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
@@ -28,6 +29,7 @@ from app.web.schemas import (
 )
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("feedstash")
 
 
 def admin_user(user: SessionUserDep) -> User:
@@ -102,7 +104,14 @@ def update_preferences(body: AccountPrefsIn, user: SessionUserDep, db: DatabaseD
 @router.get("/account/export")
 async def export_account(user: UserDep, db: DatabaseDep, images: ImagesDep, settings: SettingsDep) -> FileResponse:
     """Everything this account owns, as one .zip another FeedStash can bring in (POST /api/account/import)."""
-    path = await run_in_threadpool(account_transfer.export_zip, db, images, user.id, settings.feedstash_version)
+    try:
+        path = await run_in_threadpool(account_transfer.export_zip, db, images, user.id, settings.feedstash_version)
+    except OSError:
+        log.exception("Couldn't write an account's export")
+        raise HTTPException(
+            status_code=500,
+            detail="FeedStash couldn't write the export file. Its data folder may be full or locked; the server's log says more.",
+        ) from None
     return FileResponse(
         path, media_type="application/zip", filename=f"feedstash-{datetime.now(UTC):%Y-%m-%d}.zip",
         background=BackgroundTask(path.unlink, missing_ok=True),
