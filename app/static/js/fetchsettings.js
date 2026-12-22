@@ -36,13 +36,18 @@ function show(section, info) {
   $('[data-fetching-body]', section).innerHTML = body(info);
 }
 
+let latest = 0; // accounts and invites each refresh the card, so an older answer can arrive after a newer one
+
 /** Fills the section in, for admins of a server nobody else hosts. */
 export async function loadFetching(root) {
   const section = $('[data-fetching-section]', root);
   if (!section) return;
+  const mine = ++latest;
   try {
-    show(section, await api('GET', '/api/admin/fetching'));
+    const info = await api('GET', '/api/admin/fetching');
+    if (mine === latest) show(section, info);
   } catch (err) {
+    if (mine !== latest) return;
     section.hidden = false;
     $('[data-fetching-body]', section).innerHTML = `<p class="muted">${esc(err.message)}</p>`;
   }
@@ -55,6 +60,7 @@ export function wireFetching(root) {
     e.target.disabled = true; // one change at a time: a second click can't race the first one's answer
     try {
       const info = await api('PUT', '/api/admin/fetching', { allow_private: e.target.checked });
+      latest += 1; // anything still on its way was asked before this change
       show(section, info);
       toast(info.allow_private ? 'Feeds from your home network allowed' : 'Only websites on the internet from now on');
     } catch (err) {
