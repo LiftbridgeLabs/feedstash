@@ -157,7 +157,7 @@ class FullTextJob:
 
     article_id: int
     url: str
-    from_internet: bool = True  # False when its feed is on the server's own network
+    from_internet: bool = False  # its feed was a public one, so its address counts only if it's public too
 
 
 @dataclass(frozen=True, slots=True)

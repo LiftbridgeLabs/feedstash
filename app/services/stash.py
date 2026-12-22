@@ -196,7 +196,7 @@ def capture(db: Database, images: ImageStore, user_id: int, item: Capture, *, de
             created = items_repo.create(
                 conn, user_id, type=item.type, title=title, content=content, url=item.url,
                 links=item.links, image_names=image_names, source=source, tags=tags,
-                now=timestamp, folder_id=folder_id,
+                now=timestamp, folder_id=folder_id, from_internet=source == "email",
             )
             stash_rules.apply(conn, user_id, created.id, now=timestamp)
             if page is not None and pages_repo.is_web_url(created.url):

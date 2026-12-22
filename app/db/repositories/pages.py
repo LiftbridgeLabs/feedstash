@@ -65,11 +65,8 @@ def claim(conn: sqlite3.Connection, *, now: int, limit: int) -> list[PageJob]:
            RETURNING item_id, url, attempts""",
         (now + STALE_WORK_SECONDS, now, limit),
     ).fetchall()
-    # A feed that's gone counts as a public one: nothing says it wasn't.
     from_internet = {row["id"] for row in conn.execute(
-        f"""SELECT i.id FROM items i LEFT JOIN feeds f ON f.id = i.feed_id
-            WHERE i.id IN ({','.join('?' * len(rows))})
-              AND (i.source = 'email' OR (i.source = 'feed' AND COALESCE(f.home, 0) = 0))""",
+        f"SELECT id FROM items WHERE from_internet = 1 AND id IN ({','.join('?' * len(rows))})",
         [row["item_id"] for row in rows],
     )}
     return [PageJob(item_id=row["item_id"], url=row["url"], attempts=row["attempts"],

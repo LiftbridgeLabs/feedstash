@@ -5,15 +5,19 @@ transport, redirects included, runs without leaving the machine."""
 
 import asyncio
 import socket
+import sqlite3
 
 import httpcore
 import pytest
 
 from app import netguard
 from app.clock import now
+from app.db.models import ItemLink
 from app.db.repositories import articles, feeds, items, pages
 from app.feeds import ingest
 from app.feeds.fetcher import Fetcher, FetchError, create_client
+from app.feeds.parser import parse_feed
+from app.feeds.to_stash import stash_article
 from app.pages.fetch import PageBlocked, fetch_page
 
 PUBLIC, HOME = "93.184.216.34", "192.168.1.50"
@@ -25,6 +29,7 @@ PAGE = b"<html><head><title>Hello</title></head><body><article><p>Some words to 
 class Stream(httpcore.AsyncNetworkStream):
     def __init__(self, network, address):
         self.network, self.address, self.sent, self.reply = network, address, b"", None
+        network.connected.append(address)
 
     async def read(self, max_bytes, timeout=None):
         if self.reply is None:
@@ -35,6 +40,8 @@ class Stream(httpcore.AsyncNetworkStream):
         return chunk
 
     async def write(self, buffer, timeout=None):
+        if self.reply == b"":  # answered before: the next request on a connection kept open
+            self.sent, self.reply = b"", None
         self.sent += buffer
 
     async def aclose(self):
@@ -49,11 +56,12 @@ class Stream(httpcore.AsyncNetworkStream):
 
 class Network(httpcore.AsyncNetworkBackend):
     def __init__(self):
-        self.names, self.replies, self.opened = {}, {}, []
+        self.names, self.replies, self.opened, self.connected = {}, {}, [], []
+        self.connection = "close"
 
     def serve(self, address, path, body=b"", *, status="200 OK", headers=""):
         self.replies[(address, path)] = (
-            f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n{headers}\r\n".encode() + body)
+            f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\nConnection: {self.connection}\r\n{headers}\r\n".encode() + body)
 
     def redirect(self, address, path, to):
         self.serve(address, path, status="302 Found", headers=f"Location: {to}\r\n")
@@ -88,7 +96,8 @@ def network(monkeypatch):
 def with_client(network, use):
     async def go():
         async with create_client() as client:
-            client._transport._pool._network_backend._inner = network
+            for transport in (client._transport, client._transport._for_internet):
+                transport._pool._network_backend._inner = network
             return await use(client)
     return asyncio.run(go())
 
@@ -141,7 +150,7 @@ def test_your_own_home_feeds_still_work_redirects_and_all(network):
     network.redirect(HOME, "/feed", "http://192.168.1.50/feed.xml")
     network.serve(HOME, "/feed.xml", RSS)
     result = with_client(network, lambda client: Fetcher(client).fetch("http://reader.home.example/feed"))
-    assert result.home is True and result.feed.entries
+    assert result.from_internet is False and result.feed.entries
 
 
 def test_a_home_server_reached_both_ways_can_redirect_to_itself(network):
@@ -150,7 +159,7 @@ def test_a_home_server_reached_both_ways_can_redirect_to_itself(network):
     network.redirect(PUBLIC, "/feed", "http://nas.example/feed.xml")
     network.serve(PUBLIC, "/feed.xml", RSS)
     result = with_client(network, lambda client: Fetcher(client).fetch("http://nas.example/feed"))
-    assert result.home is False and network.home_opened == []
+    assert result.from_internet is True and network.home_opened == []
 
 
 def test_a_page_you_ask_for_can_be_at_home_and_one_from_the_internet_cant(network):
@@ -162,37 +171,77 @@ def test_a_page_you_ask_for_can_be_at_home_and_one_from_the_internet_cant(networ
     assert network.home_opened == ["/notes"]
 
 
+def test_a_connection_left_open_to_a_home_address_isnt_used_for_the_internets_requests(network):
+    network.connection = "keep-alive"
+    network.names["nas.example"] = lambda: [HOME, PUBLIC]
+    network.serve(HOME, "/notes", PAGE)
+    network.serve(PUBLIC, "/relay", PAGE)
+    network.redirect(PUBLIC, "/feed", "http://nas.example/relay")
+
+    async def use(client):
+        await fetch_page(client, "http://nas.example/notes")
+        await fetch_page(client, "http://nas.example/notes")
+        await fetch_page(client, "http://site.example/feed")
+
+    with_client(network, use)
+    assert network.home_opened == ["/notes", "/notes"]
+    assert network.connected == [HOME, PUBLIC, PUBLIC]  # the person's own two shared one connection
+
+
 # ------------------------------------------------------------------ who brought the address
 
 
-def feed_at(conn, user_id, url, *, home):
+def article_from(conn, user_id, url, *, from_internet):
     feed_id = feeds.create(conn, user_id, url=url, title=url)
-    feeds.set_home(conn, feed_id, home)
     feeds.set_full_text(conn, user_id, feed_id, True)
-    return feed_id
+    ingest.save_entries(conn, feed_id, parse_feed(RSS, url, "application/rss+xml"), first_fetch=True,
+                        retention_days=0, now=now(), from_internet=from_internet)
+    return conn.execute("SELECT id FROM articles WHERE feed_id = ?", (feed_id,)).fetchone()[0]
 
 
-def test_an_articles_page_counts_as_its_feeds(conn, user_id):
-    from app.feeds.parser import parse_feed
-
-    for url, home in (("http://site.example/feed", False), ("http://192.168.1.50/feed", True)):
-        feed_id = feed_at(conn, user_id, url, home=home)
-        ingest.save_entries(conn, feed_id, parse_feed(RSS, url, "application/rss+xml"), first_fetch=True,
-                            retention_days=0, now=now())
-        [article_id] = [row[0] for row in conn.execute("SELECT id FROM articles WHERE feed_id = ?", (feed_id,))]
-        assert articles.full_text_job(conn, user_id, article_id).from_internet is not home
-        [job] = [job for job in articles.claim_full_text(conn, now=now(), limit=10) if job.article_id == article_id]
-        assert job.from_internet is not home
+def page_job(conn, item):
+    [job] = [job for job in pages.claim(conn, now=now() + 60, limit=5) if job.item_id == item.id]
+    return job
 
 
-@pytest.mark.parametrize("source, home, from_internet", [
-    ("web", None, False), ("email", None, True), ("feed", False, True), ("feed", True, False), ("feed", None, True),
+@pytest.mark.parametrize("from_internet, expected", [
+    (True, True), (False, False),
+    (None, False),  # from before this was kept: fetched as it always was
 ])
-def test_a_stash_link_counts_as_whoever_brought_it(conn, user_id, source, home, from_internet):
-    feed_id = None if home is None else feed_at(conn, user_id, "http://a.example/feed", home=home)
-    item = items.create(conn, user_id, type="link", title=None, content=None, url="http://192.168.1.50/x",
-                        source=source, tags=[], now=now(), feed_id=feed_id)
-    conn.execute("INSERT OR IGNORE INTO item_pages (item_id, url, status, not_before) VALUES (?, ?, 'pending', 0)",
-                 (item.id, item.url))
-    [job] = pages.claim(conn, now=now() + 60, limit=5)
-    assert job.from_internet is from_internet
+def test_an_articles_page_and_its_copy_in_the_stash_count_as_its_feed(conn, user_id, from_internet, expected):
+    article_id = article_from(conn, user_id, "http://a.example/feed", from_internet=from_internet)
+    assert articles.full_text_job(conn, user_id, article_id).from_internet is expected
+    [job] = articles.claim_full_text(conn, now=now(), limit=10)
+    assert job.from_internet is expected
+    item, _ = stash_article(conn, user_id, articles.get(conn, user_id, article_id), now=now())
+    assert page_job(conn, item).from_internet is expected
+
+
+def test_an_articles_origin_outlives_its_feed_moving_home(conn, user_id):
+    article_id = article_from(conn, user_id, "http://site.example/feed", from_internet=True)
+    feed_id = articles.get(conn, user_id, article_id).feed_id
+    ingest.save_entries(conn, feed_id, parse_feed(RSS, "http://192.168.1.50/feed", "application/rss+xml"),
+                        first_fetch=True, retention_days=0, now=now(), from_internet=False)
+    assert articles.full_text_job(conn, user_id, article_id).from_internet is True
+
+
+def save(conn, user_id, *, from_internet, links=()):
+    return items.create(conn, user_id, type="link", title=None, content=None, url="http://site.example/x",
+                        source="web", tags=[], now=now(), links=links, from_internet=from_internet)
+
+
+def test_an_address_the_person_types_is_theirs_and_one_that_came_along_isnt(conn, user_id):
+    second = ItemLink(url="http://192.168.1.50/relay")
+    item = save(conn, user_id, from_internet=True, links=[ItemLink(url="http://site.example/x"), second])
+    items.update(conn, user_id, item.id, now=now(), links=[second])  # the first removed: the second moves up
+    assert page_job(conn, item).from_internet is True
+    items.update(conn, user_id, item.id, now=now(), url="http://192.168.1.50/mine")
+    assert page_job(conn, item).from_internet is False
+
+
+def test_a_link_from_an_email_counts_as_the_internets(server, api):
+    for source in ("email", "web"):
+        api.post("/api/items", json={"type": "link", "url": f"http://site.example/{source}", "source": source}
+                 ).raise_for_status()
+    rows = dict(sqlite3.connect(server.db_path).execute("SELECT source, from_internet FROM items"))
+    assert rows == {"email": 1, "web": 0}

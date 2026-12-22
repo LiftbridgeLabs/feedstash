@@ -502,10 +502,12 @@ MIGRATIONS: list[str] = [
     INSERT OR IGNORE INTO app_settings (key, value)
     SELECT 'fetch.allow_private', '1' WHERE (SELECT COUNT(*) FROM users) > 1;
     """,
-    # 29: whether a feed was last fetched from the server's own network. Only then may its links point there too.
-    # Filled in by each fetch; until then a feed counts as one from the internet.
+    # 29: whether an article's or a stash item's address came from the internet (a public feed, an email), in which
+    # case FeedStash fetches it only if it's public too. Kept with each one, so it stays true when its feed moves.
+    # NULL, for what was saved before this: not known, and fetched as it always was.
     """
-    ALTER TABLE feeds ADD COLUMN home INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE articles ADD COLUMN from_internet INTEGER;
+    ALTER TABLE items ADD COLUMN from_internet INTEGER;
     """,
 ]
 

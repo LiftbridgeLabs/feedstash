@@ -46,7 +46,7 @@ class FetchResult:
     feed: ParsedFeed | None  # None when the server said 304 Not Modified
     etag: str | None = None
     last_modified: str | None = None
-    home: bool = False  # it came from the server's own network, so its links may point there too
+    from_internet: bool = True  # False when it's on the server's own network, so its links may point there too
 
     @property
     def not_modified(self) -> bool:
@@ -95,7 +95,7 @@ class Fetcher:
             raise FetchError(str(exc) or exc.__class__.__name__) from exc
         if response.status_code == 304:
             return FetchResult(url=str(response.url), feed=None, etag=etag, last_modified=last_modified,
-                               home=not came_from_internet(response))
+                               from_internet=came_from_internet(response))
         if response.status_code >= 400:
             raise _http_error(response)
         feed = await self._parse(response, body)
@@ -179,7 +179,7 @@ class Fetcher:
         return FetchResult(
             url=str(response.url), feed=feed,
             etag=response.headers.get("etag"), last_modified=response.headers.get("last-modified"),
-            home=not came_from_internet(response),
+            from_internet=came_from_internet(response),
         )
 
     @staticmethod

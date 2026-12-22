@@ -3,6 +3,7 @@
 import sqlite3
 
 from app.db.models import Article, StashItem
+from app.db.repositories import articles as articles_repo
 from app.db.repositories import items as items_repo
 from app.db.repositories import stash_rules
 
@@ -24,6 +25,7 @@ def stash_article(conn: sqlite3.Connection, user_id: int, article: Article, *, n
         tags=[],
         now=now,
         feed_id=article.feed_id,
+        from_internet=articles_repo.from_internet(conn, article.id),
     )
     if stash_rules.apply(conn, user_id, item.id, now=now):
         item = items_repo.get(conn, user_id, item.id)

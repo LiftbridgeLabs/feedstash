@@ -81,8 +81,8 @@ def _save_followed(
             last_modified=result.last_modified,
             fetched_at=now,
         )
-        feeds_repo.set_home(conn, feed_id, result.home)
-        ingest.save_entries(conn, feed_id, result.feed, first_fetch=True, retention_days=settings.retention_days, now=now)
+        ingest.save_entries(conn, feed_id, result.feed, first_fetch=True, retention_days=settings.retention_days,
+                            now=now, from_internet=result.from_internet)
         return feeds_repo.get(conn, user_id, feed_id)
 
 
@@ -102,12 +102,11 @@ async def change_url(db: Database, settings: Settings, user_id: int, feed_id: in
                 conn, user_id, feed_id, url=result.url, site_url=result.feed.site_url, etag=result.etag,
                 last_modified=result.last_modified, fetched_at=now,
             )
-            feeds_repo.set_home(conn, feed_id, result.home)
             # Like a first fetch, the new address's backlog isn't auto-saved to the stash; unlike one, entries older
             # than retention aren't taken, or articles the cleanup already removed would come back unread.
             ingest.save_entries(
                 conn, feed_id, result.feed, first_fetch=True, keep_old=False, retention_days=settings.retention_days,
-                now=now,
+                now=now, from_internet=result.from_internet,
             )
             return feeds_repo.get(conn, user_id, feed_id)
 

@@ -383,17 +383,21 @@ def create(
     archived: bool = False,
     folder_id: int | None = None,
     feed_id: int | None = None,
+    from_internet: bool | None = False,
 ) -> StashItem:
-    """`url` is folded in as the first link when it isn't among `links`; items.url always mirrors the first link."""
+    """`from_internet`: the address came from a public feed or an email, not from the person; None when not known.
+    `url` is folded in as the first link when it isn't among `links`; items.url always mirrors the first link."""
     if type not in ITEM_TYPES:
         raise InvalidInput(f"type must be one of: {', '.join(ITEM_TYPES)}")
     _check_folder(conn, user_id, folder_id)
     links = with_primary(url, links)
     item_id = conn.execute(
         """INSERT INTO items (user_id, type, title, content, url, image_name, source, reviewed_at, archived_at,
-               created_at, updated_at, folder_id, feed_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               created_at, updated_at, folder_id, feed_id, from_internet)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (user_id, type, title, content, links[0].url if links else None, image_names[0] if image_names else None, source,
-         now if reviewed else None, now if archived else None, now, now, folder_id, feed_id),
+         now if reviewed else None, now if archived else None, now, now, folder_id, feed_id,
+         from_internet),
     ).lastrowid
     _set_tags(conn, user_id, item_id, tags)
     _set_links(conn, user_id, item_id, links)
@@ -447,6 +451,9 @@ def update(
     if new_links is not None:
         url = new_links[0].url if new_links else None
     sets, params = [], []
+    # An address typed in is the person's own. One of the item's other links moving up isn't: it came with the item.
+    if url is not _UNSET and url and all(link.url != url for link in current.links):
+        sets.append("from_internet = 0")
     for column, value in (("title", title), ("content", content), ("url", url), ("folder_id", folder_id)):
         if value is not _UNSET:
             sets.append(f"{column} = ?")

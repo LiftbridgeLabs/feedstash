@@ -251,14 +251,13 @@ def claim_full_text(conn: sqlite3.Connection, *, now: int, limit: int) -> list[F
     if not feed_ids:
         return []
     rows = conn.execute(
-        f"""SELECT a.id, a.url, (SELECT f.home FROM feeds f WHERE f.id = a.feed_id) AS home
-            FROM articles a INDEXED BY idx_articles_full_text_due
+        f"""SELECT a.id, a.url, a.from_internet FROM articles a INDEXED BY idx_articles_full_text_due
             WHERE a.feed_id IN ({','.join('?' * len(feed_ids))}) AND a.full_status IS NULL AND a.read_at IS NULL
               AND a.url IS NOT NULL AND a.fetched_at >= ?
             ORDER BY a.id DESC LIMIT ?""",
         [*feed_ids, now - FULL_TEXT_MAX_AGE_SECONDS, limit],
     ).fetchall()
-    jobs = [FullTextJob(row["id"], row["url"], from_internet=not row["home"]) for row in rows]
+    jobs = [FullTextJob(row["id"], row["url"], from_internet=bool(row["from_internet"])) for row in rows]
     for job in jobs:
         conn.execute(
             "UPDATE articles SET full_status = 'working', full_attempted_at = ? WHERE id = ?", (now, job.article_id)
@@ -273,12 +272,20 @@ def reset_interrupted_full_text(conn: sqlite3.Connection) -> int:
 
 def full_text_job(conn: sqlite3.Connection, user_id: int, article_id: int) -> FullTextJob:
     """What fetching one article's full text on request needs; its address, or a message when it has none."""
-    row = conn.execute(f"SELECT a.id, a.url, f.home {_FROM} WHERE a.id = ? AND f.user_id = ?", (article_id, user_id)).fetchone()
+    row = conn.execute(
+        f"SELECT a.id, a.url, a.from_internet {_FROM} WHERE a.id = ? AND f.user_id = ?", (article_id, user_id)
+    ).fetchone()
     if row is None:
         raise NotFound("Article not found")
     if not row["url"]:
         raise InvalidInput("This article has no web page to fetch")
-    return FullTextJob(row["id"], row["url"], from_internet=not row["home"])
+    return FullTextJob(row["id"], row["url"], from_internet=bool(row["from_internet"]))
+
+
+def from_internet(conn: sqlite3.Connection, article_id: int) -> bool | None:
+    """Whether the article came from a public feed; None when that isn't known (it's from before this was kept)."""
+    value = conn.execute("SELECT from_internet FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
+    return None if value is None else bool(value)
 
 
 def full_text_state(conn: sqlite3.Connection, user_id: int, article_id: int) -> tuple[str | None, str | None, str | None]:
@@ -373,20 +380,21 @@ def undo_mark_scope_read(conn: sqlite3.Connection, user_id: int, scope: Scope, *
 
 def insert_new(
     conn: sqlite3.Connection, feed_id: int, articles: Iterable[NewArticle], *, fetched_at: int,
-    added_ids: list[int] | None = None, read: bool = False,
+    added_ids: list[int] | None = None, read: bool = False, from_internet: bool | None = None,
 ) -> int:
     """Stores articles not seen before (by guid), skipping read ones the cleanup already removed. With `read` they
-    arrive already read (muted). Returns how many were new."""
+    arrive already read (muted). `from_internet`: whether the feed is a public one. Returns how many were new."""
     added = 0
     for article in articles:
         cursor = conn.execute(
             """INSERT OR IGNORE INTO articles
-                   (feed_id, guid, title, url, author, summary, content, image, published_at, fetched_at, read_at)
-               SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                   (feed_id, guid, title, url, author, summary, content, image, published_at, fetched_at, read_at,
+                    from_internet)
+               SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                WHERE NOT EXISTS (SELECT 1 FROM purged_articles WHERE feed_id = ? AND guid = ?)""",
             (feed_id, article.guid, article.title, article.url, article.author, article.summary,
              article.content, article.image, article.published_at, fetched_at, fetched_at if read else None,
-             feed_id, article.guid),
+             from_internet, feed_id, article.guid),
         )
         if cursor.rowcount == 1:
             search.index_article(conn, cursor.lastrowid, article.title, article.search_text or article.summary)

@@ -247,11 +247,6 @@ def record_success(
     )
 
 
-def set_home(conn: sqlite3.Connection, feed_id: int, home: bool) -> None:
-    """Whether the feed just came from the server's own network, which is what lets its links point there."""
-    conn.execute("UPDATE feeds SET home = ? WHERE id = ? AND home <> ?", (int(home), feed_id, int(home)))
-
-
 def record_checked(conn: sqlite3.Connection, feed_id: int, *, fetched_at: int, error: str | None) -> None:
     """Records a fetch that produced nothing new: unchanged (error=None) or failed."""
     conn.execute("UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ?", (fetched_at, error, feed_id))

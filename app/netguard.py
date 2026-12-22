@@ -26,7 +26,6 @@ ordinary address for the first check and to the metadata service for the connect
 """
 
 import asyncio
-import contextvars
 import functools
 import ipaddress
 import logging
@@ -54,7 +53,6 @@ _refused: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
 
 # A request extension: the address came from the internet, not from the person using FeedStash.
 FROM_INTERNET = "feedstash_from_internet"
-_from_internet: contextvars.ContextVar[bool] = contextvars.ContextVar("from_internet", default=False)
 
 
 def parse_refused(text: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
@@ -156,12 +154,12 @@ def _private(address: str) -> bool:
     return any(not ip.is_global or getattr(ip, "is_site_local", False) for ip in _forms(address))
 
 
-def _usable(host: str, addresses: list[str]) -> list[str]:
+def _usable(host: str, addresses: list[str], from_internet: bool) -> list[str]:
     """The addresses this request may connect to, or BlockedAddress. A name with a private and a public address (a
     home server reached both ways) keeps the public one when the address came from the internet."""
     if any(_blocked(address) for address in addresses):
         raise _refusal(host, addresses)
-    if not _from_internet.get():
+    if not from_internet:
         return addresses
     public = [address for address in addresses if not _private(address)]
     if addresses and not public:
@@ -209,7 +207,7 @@ async def _resolve(host: str) -> list[str]:
     return list(dict.fromkeys(info[4][0] for info in infos))  # in order, without repeats
 
 
-async def check_host(host: str) -> None:
+async def check_host(host: str, *, from_internet: bool = False) -> None:
     """Raises BlockedAddress if `host` is, or resolves to, an address FeedStash doesn't fetch."""
     if _decide is not None:
         await asyncio.to_thread(_refresh)
@@ -219,15 +217,16 @@ async def check_host(host: str) -> None:
         addresses = await _resolve(host)
     except OSError:
         return  # unresolvable: the request itself will fail with the usual error
-    _usable(host, addresses)
+    _usable(host, addresses, from_internet)
 
 
 class _CheckedNetwork(httpcore.AsyncNetworkBackend):
     """Connects to the addresses a host name resolves to, checked just before connecting, instead of letting the
     connection resolve the name again. TLS still checks the certificate against the host name."""
 
-    def __init__(self, inner: httpcore.AsyncNetworkBackend):
+    def __init__(self, inner: httpcore.AsyncNetworkBackend, *, from_internet: bool = False):
         self._inner = inner
+        self._from_internet = from_internet
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         if _blocked(host):
@@ -236,7 +235,7 @@ class _CheckedNetwork(httpcore.AsyncNetworkBackend):
             addresses = [str(ipaddress.ip_address(host.split("%", 1)[0]))] if _is_address(host) else await _resolve(host)
         except OSError as exc:
             raise httpcore.ConnectError(f"Couldn't find {host} ({exc.__class__.__name__})") from exc
-        addresses = _usable(host, addresses)
+        addresses = _usable(host, addresses, self._from_internet)
         error: Exception | None = None
         for address in addresses:  # each in turn, as the connection would have (IPv6 and IPv4)
             try:
@@ -264,23 +263,38 @@ def _is_address(host: str) -> bool:
 
 class GuardedTransport(httpx.AsyncHTTPTransport):
     """An HTTP transport that checks each request's host first (redirects are separate requests, so they're checked
-    too) and connects only to addresses checked at connection time."""
+    too) and connects only to addresses checked at connection time. Requests whose address came from the internet
+    have connections of their own: one left open to a private address must not be used again for them."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self._for_internet = httpx.AsyncHTTPTransport(**kwargs)
         # httpx has no public way to give its connection pool a network backend; the pool keeps it here.
         self._pool._network_backend = _CheckedNetwork(self._pool._network_backend)
+        pool = self._for_internet._pool
+        pool._network_backend = _CheckedNetwork(pool._network_backend, from_internet=True)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        token = _from_internet.set(bool(request.extensions.get(FROM_INTERNET)))
-        try:
-            await check_host(request.url.host)
-            response = await super().handle_async_request(request)
-        finally:
-            _from_internet.reset(token)
+        if request.extensions.get(FROM_INTERNET):
+            await check_host(request.url.host, from_internet=True)
+            return await self._for_internet.handle_async_request(request)
+        await check_host(request.url.host)
+        response = await super().handle_async_request(request)
         if not _answered_from_home(response):
             request.extensions[FROM_INTERNET] = True  # httpx copies a request's extensions to its redirect
         return response
+
+    async def __aenter__(self):
+        await self._for_internet.__aenter__()
+        return await super().__aenter__()
+
+    async def __aexit__(self, *exc) -> None:
+        await self._for_internet.__aexit__(*exc)
+        await super().__aexit__(*exc)
+
+    async def aclose(self) -> None:
+        await self._for_internet.aclose()
+        await super().aclose()
 
 
 def _answered_from_home(response: httpx.Response) -> bool:

@@ -49,14 +49,15 @@ def set_stash_room(check: Callable[[], bool]) -> None:
 
 def save_entries(
     conn: sqlite3.Connection, feed_id: int, feed: ParsedFeed, *, first_fetch: bool, retention_days: int, now: int,
-    keep_old: bool | None = None,
+    keep_old: bool | None = None, from_internet: bool | None = None,
 ) -> int:
     """Stores a feed's new entries. Returns how many were new and not muted.
 
     Entries older than the retention window are only accepted on a feed's first fetch (`keep_old` defaults to
     `first_fetch`); afterwards they would just bring back articles the cleanup already removed. Undated entries
     count as `now`. Entries holding a muted word arrive already read. On a feed set to auto-save, the other new
-    articles also go to the stash, except on a first fetch (a whole backlog arriving at once).
+    articles also go to the stash, except on a first fetch (a whole backlog arriving at once). `from_internet` is
+    kept with each article: whether the feed is a public one.
     """
     keep_old = first_fetch if keep_old is None else keep_old
     cutoff = now - retention_days * DAY_SECONDS
@@ -77,8 +78,8 @@ def save_entries(
         is_muted = matcher and matcher.mutes(article.title, article.search_text or article.summary)
         (muted if is_muted else kept).append(article)
     added_ids: list[int] = []
-    added = articles_repo.insert_new(conn, feed_id, kept, fetched_at=now, added_ids=added_ids)
-    added_muted = articles_repo.insert_new(conn, feed_id, muted, fetched_at=now, read=True)
+    added = articles_repo.insert_new(conn, feed_id, kept, fetched_at=now, added_ids=added_ids, from_internet=from_internet)
+    added_muted = articles_repo.insert_new(conn, feed_id, muted, fetched_at=now, read=True, from_internet=from_internet)
     if added or added_muted:
         feeds_repo.mark_new_articles(conn, feed_id, at=now)
     if added_ids and not first_fetch and _stash_has_room():
@@ -113,13 +114,13 @@ def store_result(db: Database, feed: FeedFetchState, result: FetchResult, *, ret
             return 0
         if result.url == secure_url(feed.url):  # it answered on https after refusing http (or redirected there)
             feeds_repo.upgrade_to_https(conn, feed.id, feed.url, result.url)
-        feeds_repo.set_home(conn, feed.id, result.home)
         if result.not_modified:
             feeds_repo.record_checked(conn, feed.id, fetched_at=now, error=None)
             return 0
         added = save_entries(
             conn, feed.id, result.feed,
             first_fetch=feed.last_fetched_at is None, retention_days=retention_days, now=now,
+            from_internet=result.from_internet,
         )
         feeds_repo.record_success(
             conn, feed.id, fetched_at=now, etag=result.etag, last_modified=result.last_modified,
