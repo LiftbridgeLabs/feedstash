@@ -13,11 +13,7 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
   Settings → Admin → Home network, which appears once there's someone to share with.
 
 ### Fixes
-- **Download everything works in a locked-down container.** A container run with its own files read-only and no
-  temporary folder failed the export with a server error; FeedStash now uses its data folder instead.
-- The Docker image starts its health check and commands faster.
-- The Docker image has the latest security updates for its system packages, and no longer includes Python's
-  installer, which FeedStash doesn't use.
+- The Docker image includes the latest security updates.
 
 ### Settings
 - `FETCH_PUBLIC_ONLY`: `true` fetches feeds, saved pages and connected mailboxes only at public internet addresses,
