@@ -502,12 +502,13 @@ MIGRATIONS: list[str] = [
     INSERT OR IGNORE INTO app_settings (key, value)
     SELECT 'fetch.allow_private', '1' WHERE (SELECT COUNT(*) FROM users) > 1;
     """,
-    # 29: whether an article's or a stash item's address came from the internet (a public feed, an email), in which
-    # case FeedStash fetches it only if it's public too. Kept with each one, so it stays true when its feed moves.
+    # 29: whether an article's or a stash item's link came from the internet (a public feed, an email), in which case
+    # FeedStash fetches it only if it's public too. Kept with each one, so it stays true when an article's feed moves
+    # or an item's other links change.
     # NULL, for what was saved before this: not known, and fetched as it always was.
     """
     ALTER TABLE articles ADD COLUMN from_internet INTEGER;
-    ALTER TABLE items ADD COLUMN from_internet INTEGER;
+    ALTER TABLE item_links ADD COLUMN from_internet INTEGER;
     """,
 ]
 

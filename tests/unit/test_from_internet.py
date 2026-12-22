@@ -4,6 +4,7 @@ A pretend network: names resolve as each test says, and each address answers wit
 transport, redirects included, runs without leaving the machine."""
 
 import asyncio
+import json
 import socket
 import sqlite3
 
@@ -13,7 +14,7 @@ import pytest
 from app import netguard
 from app.clock import now
 from app.db.models import ItemLink
-from app.db.repositories import articles, feeds, items, pages
+from app.db.repositories import account_transfer, articles, feeds, items, pages
 from app.feeds import ingest
 from app.feeds.fetcher import Fetcher, FetchError, create_client
 from app.feeds.parser import parse_feed
@@ -239,9 +240,31 @@ def test_an_address_the_person_types_is_theirs_and_one_that_came_along_isnt(conn
     assert page_job(conn, item).from_internet is False
 
 
+def test_a_link_keeps_its_origin_while_the_persons_own_comes_and_goes(conn, user_id):
+    second = ItemLink(url="http://192.168.1.50/relay")
+    item = save(conn, user_id, from_internet=True, links=[ItemLink(url="http://site.example/x"), second])
+    items.update(conn, user_id, item.id, now=now(), url="http://192.168.1.50/mine")  # typed over the first
+    assert page_job(conn, item).from_internet is False
+    items.update(conn, user_id, item.id, now=now(), links=[second])  # and taken out again: the email's moves up
+    assert page_job(conn, item).from_internet is True
+
+
+@pytest.mark.parametrize("from_internet", [True, False])
+def test_moving_an_account_to_another_server_keeps_where_links_came_from(conn, user_id, from_internet):
+    article_from(conn, user_id, "http://site.example/feed", from_internet=from_internet)
+    save(conn, user_id, from_internet=from_internet, links=[ItemLink(url="http://192.168.1.50/relay")])
+    moved = json.loads(json.dumps(account_transfer.export(conn, user_id)))
+    for table in ("items", "feeds"):
+        conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+    account_transfer.import_into(conn, user_id, moved, now=now(), image_for=lambda name: None)
+    for table in ("articles", "item_links"):
+        assert {row[0] for row in conn.execute(f"SELECT from_internet FROM {table}")} == {int(from_internet)}
+
+
 def test_a_link_from_an_email_counts_as_the_internets(server, api):
     for source in ("email", "web"):
         api.post("/api/items", json={"type": "link", "url": f"http://site.example/{source}", "source": source}
                  ).raise_for_status()
-    rows = dict(sqlite3.connect(server.db_path).execute("SELECT source, from_internet FROM items"))
+    rows = dict(sqlite3.connect(server.db_path).execute(
+        "SELECT i.source, l.from_internet FROM items i JOIN item_links l ON l.item_id = i.id"))
     assert rows == {"email": 1, "web": 0}

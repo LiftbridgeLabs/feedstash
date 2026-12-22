@@ -42,9 +42,10 @@ def export(conn: sqlite3.Connection, user_id: int) -> dict:
     for row in conn.execute("""SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
             JOIN items i ON i.id = it.item_id WHERE i.user_id = ? ORDER BY t.name""", (user_id,)):
         by_item[row["item_id"]]["tags"].append(row["name"])
-    for row in conn.execute("""SELECT l.item_id, l.url, l.label FROM item_links l JOIN items i ON i.id = l.item_id
+    for row in conn.execute("""SELECT l.item_id, l.url, l.label, l.from_internet FROM item_links l JOIN items i ON i.id = l.item_id
             WHERE i.user_id = ? ORDER BY l.item_id, l.position""", (user_id,)):
-        by_item[row["item_id"]]["links"].append({"url": row["url"], "label": row["label"]})
+        by_item[row["item_id"]]["links"].append(
+            {"url": row["url"], "label": row["label"], "from_internet": row["from_internet"]})
     for row in conn.execute("""SELECT m.item_id, m.image_name FROM item_images m JOIN items i ON i.id = m.item_id
             WHERE i.user_id = ? ORDER BY m.item_id, m.position""", (user_id,)):
         by_item[row["item_id"]]["images"].append(row["image_name"])
@@ -61,8 +62,8 @@ def export(conn: sqlite3.Connection, user_id: int) -> dict:
         "feeds": _rows(conn, """SELECT id, folder_id, url, title, site_url, position, auto_stash, full_text,
             open_website, created_at FROM feeds WHERE user_id = ? ORDER BY position, id""", user_id),
         "articles": _rows(conn, """SELECT a.feed_id, a.guid, a.title, a.url, a.author, a.summary, a.content, a.image,
-            a.published_at, a.fetched_at, a.read_at, a.starred_at, a.full_content, a.full_status
-            FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE f.user_id = ? ORDER BY a.id""", user_id),
+            a.published_at, a.fetched_at, a.read_at, a.starred_at, a.full_content, a.full_status,
+            a.from_internet FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE f.user_id = ? ORDER BY a.id""", user_id),
         "purged_articles": _rows(conn, """SELECT p.feed_id, p.guid, p.published_at FROM purged_articles p
             JOIN feeds f ON f.id = p.feed_id WHERE f.user_id = ?""", user_id),
         "stash_folders": _rows(conn, "SELECT id, name, position FROM stash_folders WHERE user_id = ? ORDER BY position, id", user_id),
@@ -188,12 +189,13 @@ def import_into(
         published = _int(entry.get("published_at")) or now
         cursor = conn.execute(
             """INSERT OR IGNORE INTO articles (feed_id, guid, title, url, author, summary, content, image, published_at,
-                   fetched_at, read_at, starred_at, full_content, full_status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   fetched_at, read_at, starred_at, full_content, full_status, from_internet)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (feed_id, guid, _text(entry.get("title"), 1000) or "", _text(entry.get("url")), _text(entry.get("author"), 500),
              _text(entry.get("summary"), 100_000), _text(entry.get("content"), 2_000_000), _text(entry.get("image")),
              published, _int(entry.get("fetched_at")) or now, _int(entry.get("read_at")), _int(entry.get("starred_at")),
-             _text(entry.get("full_content"), 2_000_000), _text(entry.get("full_status"), 20)),
+             _text(entry.get("full_content"), 2_000_000), _text(entry.get("full_status"), 20),
+             _int(entry.get("from_internet"))),
         )
         if cursor.rowcount == 1:
             search_index.index_article(conn, cursor.lastrowid, _text(entry.get("title"), 1000) or "",
@@ -306,8 +308,9 @@ def _import_item(
         conn.execute("INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)", (item_id, tag_id))
     links = [link for link in _values(entry, "links") if isinstance(link, dict) and _text(link.get("url"))]
     conn.executemany(
-        "INSERT INTO item_links (item_id, url, label, position) VALUES (?, ?, ?, ?)",
-        [(item_id, _text(link["url"]), _text(link.get("label"), 200), position) for position, link in enumerate(links[:50])],
+        "INSERT INTO item_links (item_id, url, label, position, from_internet) VALUES (?, ?, ?, ?, ?)",
+        [(item_id, _text(link["url"]), _text(link.get("label"), 200), position, _int(link.get("from_internet")))
+         for position, link in enumerate(links[:50])],
     )
     conn.executemany(
         "INSERT INTO item_images (item_id, position, image_name) VALUES (?, ?, ?)",

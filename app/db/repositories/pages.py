@@ -65,12 +65,12 @@ def claim(conn: sqlite3.Connection, *, now: int, limit: int) -> list[PageJob]:
            RETURNING item_id, url, attempts""",
         (now + STALE_WORK_SECONDS, now, limit),
     ).fetchall()
-    from_internet = {row["id"] for row in conn.execute(
-        f"SELECT id FROM items WHERE from_internet = 1 AND id IN ({','.join('?' * len(rows))})",
+    from_internet = {(row["item_id"], row["url"]) for row in conn.execute(
+        f"SELECT item_id, url FROM item_links WHERE from_internet = 1 AND item_id IN ({','.join('?' * len(rows))})",
         [row["item_id"] for row in rows],
     )}
     return [PageJob(item_id=row["item_id"], url=row["url"], attempts=row["attempts"],
-                    from_internet=row["item_id"] in from_internet) for row in rows]
+                    from_internet=(row["item_id"], row["url"]) in from_internet) for row in rows]
 
 
 def save_ready(

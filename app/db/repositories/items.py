@@ -110,11 +110,16 @@ def with_primary(url: str | None, links: Iterable[ItemLink]) -> list[ItemLink]:
 _OWNED_ITEM = "item_id IN (SELECT id FROM items WHERE id = ? AND user_id = ?)"
 
 
-def _set_links(conn: sqlite3.Connection, user_id: int, item_id: int, links: Sequence[ItemLink]) -> None:
+def _set_links(
+    conn: sqlite3.Connection, user_id: int, item_id: int, links: Sequence[ItemLink], *, from_internet: bool | None,
+) -> None:
+    """`from_internet` is where the new links came from; those the item already had keep what they had."""
+    known = dict(conn.execute(f"SELECT url, from_internet FROM item_links WHERE {_OWNED_ITEM}", (item_id, user_id)))
     conn.execute(f"DELETE FROM item_links WHERE {_OWNED_ITEM}", (item_id, user_id))
     conn.executemany(
-        "INSERT INTO item_links (item_id, url, label, position) VALUES (?, ?, ?, ?)",
-        [(item_id, link.url, link.label, position) for position, link in enumerate(links)],
+        "INSERT INTO item_links (item_id, url, label, position, from_internet) VALUES (?, ?, ?, ?, ?)",
+        [(item_id, link.url, link.label, position, known.get(link.url, from_internet))
+         for position, link in enumerate(links)],
     )
 
 
@@ -393,14 +398,13 @@ def create(
     links = with_primary(url, links)
     item_id = conn.execute(
         """INSERT INTO items (user_id, type, title, content, url, image_name, source, reviewed_at, archived_at,
-               created_at, updated_at, folder_id, feed_id, from_internet)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               created_at, updated_at, folder_id, feed_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (user_id, type, title, content, links[0].url if links else None, image_names[0] if image_names else None, source,
-         now if reviewed else None, now if archived else None, now, now, folder_id, feed_id,
-         from_internet),
+         now if reviewed else None, now if archived else None, now, now, folder_id, feed_id),
     ).lastrowid
     _set_tags(conn, user_id, item_id, tags)
-    _set_links(conn, user_id, item_id, links)
+    _set_links(conn, user_id, item_id, links, from_internet=from_internet)
     if image_names:
         _set_images(conn, user_id, item_id, image_names)
     pages_repo.queue(conn, item_id, links[0].url if links else None, now=now)
@@ -451,9 +455,6 @@ def update(
     if new_links is not None:
         url = new_links[0].url if new_links else None
     sets, params = [], []
-    # An address typed in is the person's own. One of the item's other links moving up isn't: it came with the item.
-    if url is not _UNSET and url and all(link.url != url for link in current.links):
-        sets.append("from_internet = 0")
     for column, value in (("title", title), ("content", content), ("url", url), ("folder_id", folder_id)):
         if value is not _UNSET:
             sets.append(f"{column} = ?")
@@ -469,7 +470,7 @@ def update(
     if tags is not None:
         _set_tags(conn, user_id, item_id, tags)
     if new_links is not None:
-        _set_links(conn, user_id, item_id, new_links)
+        _set_links(conn, user_id, item_id, new_links, from_internet=False)  # an address added here was typed in
         pages_repo.queue(conn, item_id, url, now=now)
     if image_names is not None:
         _set_images(conn, user_id, item_id, image_names)
