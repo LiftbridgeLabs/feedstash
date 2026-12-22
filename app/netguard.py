@@ -15,12 +15,18 @@ When FETCH_PUBLIC_ONLY isn't set, the server decides for itself (`decide`): publ
 than one account, unless an admin allows private ones. That answer can change while the server runs, so it's asked
 for again before each fetch.
 
+Even where private addresses are fetched, only the person using FeedStash can point it at one. An address that came
+from the internet (a redirect from a public site, a link in a public site's feed, a link in an email) is fetched only
+if it's public: some devices do things when an address is merely opened. Requests carry that as FROM_INTERNET, and
+a request that reached a public address passes it on to its redirects.
+
 Two checks: each request's host before it's sent (redirects included), for a clear error early; and the address
 actually connected to, resolved once and checked at that moment. Without the second, a name could resolve to an
 ordinary address for the first check and to the metadata service for the connection (DNS rebinding).
 """
 
 import asyncio
+import contextvars
 import functools
 import ipaddress
 import logging
@@ -44,6 +50,11 @@ log = logging.getLogger("feedstash.netguard")
 _public_only = False
 _decide: Callable[[], bool] | None = None
 _refused: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+
+
+# A request extension: the address came from the internet, not from the person using FeedStash.
+FROM_INTERNET = "feedstash_from_internet"
+_from_internet: contextvars.ContextVar[bool] = contextvars.ContextVar("from_internet", default=False)
 
 
 def parse_refused(text: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
@@ -135,10 +146,28 @@ def _blocked(address: str) -> bool:
     forms = _forms(address)
     if any(ip in network for ip in forms for network in _refused if network.version == ip.version):
         return True
-    # is_global leaves out private, loopback, shared (100.64/10), link-local, multicast and reserved ranges, but not
-    # IPv6's old site-local one; a public address can still be this machine's own.
-    return _public_only and any(
-        not ip.is_global or getattr(ip, "is_site_local", False) or _is_own(str(ip)) for ip in forms)
+    # A public address can still be this machine's own.
+    return _public_only and (_private(address) or any(_is_own(str(ip)) for ip in forms))
+
+
+def _private(address: str) -> bool:
+    """is_global leaves out private, loopback, shared (100.64/10), link-local, multicast and reserved ranges, but
+    not IPv6's old site-local one."""
+    return any(not ip.is_global or getattr(ip, "is_site_local", False) for ip in _forms(address))
+
+
+def _usable(host: str, addresses: list[str]) -> list[str]:
+    """The addresses this request may connect to, or BlockedAddress. A name with a private and a public address (a
+    home server reached both ways) keeps the public one when the address came from the internet."""
+    if any(_blocked(address) for address in addresses):
+        raise _refusal(host, addresses)
+    if not _from_internet.get():
+        return addresses
+    public = [address for address in addresses if not _private(address)]
+    if addresses and not public:
+        raise BlockedAddress(f"{host} is on your home network, and FeedStash doesn't go there when a website, feed or "
+                             "email sends it. If you trust that address, follow or save it yourself")
+    return public
 
 
 def _refusal(host: str, addresses: list[str] | None = None) -> BlockedAddress:
@@ -190,8 +219,7 @@ async def check_host(host: str) -> None:
         addresses = await _resolve(host)
     except OSError:
         return  # unresolvable: the request itself will fail with the usual error
-    if any(_blocked(address) for address in addresses):
-        raise _refusal(host, addresses)
+    _usable(host, addresses)
 
 
 class _CheckedNetwork(httpcore.AsyncNetworkBackend):
@@ -208,8 +236,7 @@ class _CheckedNetwork(httpcore.AsyncNetworkBackend):
             addresses = [str(ipaddress.ip_address(host.split("%", 1)[0]))] if _is_address(host) else await _resolve(host)
         except OSError as exc:
             raise httpcore.ConnectError(f"Couldn't find {host} ({exc.__class__.__name__})") from exc
-        if any(_blocked(address) for address in addresses):
-            raise _refusal(host, addresses)
+        addresses = _usable(host, addresses)
         error: Exception | None = None
         for address in addresses:  # each in turn, as the connection would have (IPv6 and IPv4)
             try:
@@ -245,5 +272,25 @@ class GuardedTransport(httpx.AsyncHTTPTransport):
         self._pool._network_backend = _CheckedNetwork(self._pool._network_backend)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        await check_host(request.url.host)
-        return await super().handle_async_request(request)
+        token = _from_internet.set(bool(request.extensions.get(FROM_INTERNET)))
+        try:
+            await check_host(request.url.host)
+            response = await super().handle_async_request(request)
+        finally:
+            _from_internet.reset(token)
+        if not _answered_from_home(response):
+            request.extensions[FROM_INTERNET] = True  # httpx copies a request's extensions to its redirect
+        return response
+
+
+def _answered_from_home(response: httpx.Response) -> bool:
+    """Whether the connection really went to a private address. Asked of the connection, not of the name again: a
+    name's owner can answer each question differently."""
+    stream = response.extensions.get("network_stream")
+    peer = stream.get_extra_info("server_addr") if stream is not None else None
+    return bool(peer) and _private(str(peer[0]))
+
+
+def came_from_internet(response: httpx.Response) -> bool:
+    """Whether a public address answered anywhere on the way to this response, or sent FeedStash there."""
+    return bool(response.request.extensions.get(FROM_INTERNET))

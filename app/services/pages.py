@@ -89,7 +89,7 @@ class PageWorker:
             await asyncio.to_thread(self._failed, job, "Not saved: this server's storage is full", True)
             return
         try:
-            page = await fetch_page(client, job.url)
+            page = await fetch_page(client, job.url, from_internet=job.from_internet)
         except NotAWebPage as exc:
             await asyncio.to_thread(self._skipped, job, str(exc))
         except PageBlocked as exc:

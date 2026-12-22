@@ -9,7 +9,7 @@ import trafilatura
 from lxml import html as lxml_html
 from trafilatura.metadata import extract_metadata
 
-from app.netguard import BlockedAddress, GuardedTransport
+from app.netguard import FROM_INTERNET, BlockedAddress, GuardedTransport
 
 # Plenty of sites turn away requests that don't look like they come from a browser, so ask like one.
 HEADERS = {
@@ -60,9 +60,12 @@ def create_client() -> httpx.AsyncClient:
     )
 
 
-async def fetch_page(client: httpx.AsyncClient, url: str) -> Page:
+async def fetch_page(client: httpx.AsyncClient, url: str, *, from_internet: bool = False) -> Page:
+    """`from_internet`: the address came from a public site's feed or an email, not from the person, so it's fetched
+    only if it's public itself."""
+    request = client.stream("GET", url, extensions={FROM_INTERNET: from_internet})
     try:
-        async with asyncio.timeout(DEADLINE_SECONDS), client.stream("GET", url) as response:
+        async with asyncio.timeout(DEADLINE_SECONDS), request as response:
             if response.status_code in BLOCKED_STATUSES:
                 raise PageBlocked(f"the site blocked FeedStash (HTTP {response.status_code})")
             if response.status_code >= 400:

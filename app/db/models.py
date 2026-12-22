@@ -157,6 +157,7 @@ class FullTextJob:
 
     article_id: int
     url: str
+    from_internet: bool = True  # False when its feed is on the server's own network
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +208,7 @@ class PageJob:
     item_id: int
     url: str
     attempts: int  # including this one
+    from_internet: bool = False  # a public site's feed or an email brought the address, not the person
 
 
 @dataclass(frozen=True, slots=True)

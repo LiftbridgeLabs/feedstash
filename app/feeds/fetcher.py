@@ -10,7 +10,7 @@ import httpx
 
 from app import clock
 from app.feeds.parser import ParsedFeed, find_feed_links, parse_feed
-from app.netguard import BlockedAddress, GuardedTransport
+from app.netguard import FROM_INTERNET, BlockedAddress, GuardedTransport, came_from_internet
 
 # An honest name, not a browser's: sites behind bot protection (Cloudflare's, for one) challenge anything that says
 # "Mozilla" without being a real browser, and let a plainly named feed reader through.
@@ -46,6 +46,7 @@ class FetchResult:
     feed: ParsedFeed | None  # None when the server said 304 Not Modified
     etag: str | None = None
     last_modified: str | None = None
+    home: bool = False  # it came from the server's own network, so its links may point there too
 
     @property
     def not_modified(self) -> bool:
@@ -93,7 +94,8 @@ class Fetcher:
         except httpx.HTTPError as exc:
             raise FetchError(str(exc) or exc.__class__.__name__) from exc
         if response.status_code == 304:
-            return FetchResult(url=str(response.url), feed=None, etag=etag, last_modified=last_modified)
+            return FetchResult(url=str(response.url), feed=None, etag=etag, last_modified=last_modified,
+                               home=not came_from_internet(response))
         if response.status_code >= 400:
             raise _http_error(response)
         feed = await self._parse(response, body)
@@ -117,9 +119,11 @@ class Fetcher:
         if feed is not None:
             return self._result(response, feed)
 
+        found_online = came_from_internet(response)
         for candidate in self._candidates(str(response.url), body):
             try:
-                response, body = await self._secure_if_refused(candidate, *await self._get(candidate))
+                response, body = await self._secure_if_refused(
+                    candidate, *await self._get(candidate, from_internet=found_online))
             except (httpx.HTTPError, FetchError):
                 continue
             if response.status_code >= 400:
@@ -143,15 +147,18 @@ class Fetcher:
         if response.status_code < 400 or response.status_code == 429 or secure is None:
             return response, body
         try:
-            secured, secured_body = await self._get(secure, headers)
+            secured, secured_body = await self._get(secure, headers, from_internet=came_from_internet(response))
         except (httpx.HTTPError, FetchError):
             return response, body
         # https saying "too many requests" counts: its Retry-After starts the rest.
         return (secured, secured_body) if secured.status_code < 400 or secured.status_code == 429 else (response, body)
 
-    async def _get(self, url: str, headers: dict | None = None) -> tuple[httpx.Response, bytes]:
+    async def _get(
+        self, url: str, headers: dict | None = None, *, from_internet: bool = False,
+    ) -> tuple[httpx.Response, bytes]:
+        request = self._client.stream("GET", url, headers=headers, extensions={FROM_INTERNET: from_internet})
         try:
-            async with asyncio.timeout(DEADLINE_SECONDS), self._client.stream("GET", url, headers=headers) as response:
+            async with asyncio.timeout(DEADLINE_SECONDS), request as response:
                 chunks, size = [], 0
                 if response.is_success:  # 203 from a caching proxy has a feed in it too
                     async for chunk in response.aiter_bytes():
@@ -172,6 +179,7 @@ class Fetcher:
         return FetchResult(
             url=str(response.url), feed=feed,
             etag=response.headers.get("etag"), last_modified=response.headers.get("last-modified"),
+            home=not came_from_internet(response),
         )
 
     @staticmethod

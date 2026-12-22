@@ -3,6 +3,16 @@
 What changed in each FeedStash release, newest first. Before you update, check **Before you update** for anything
 to do first, like taking a backup. Admins see the rest of a release's notes in FeedStash after updating.
 
+## Unreleased
+
+### Fixes
+- **Websites can't send FeedStash to your home network.** A site, feed or email could point it at an address on your
+  own network, and some smart devices switch on or off when an address is opened. Now only you can: feeds you follow
+  at home and pages you save from there work as before.
+
+### Before you update
+- Take a backup: this update changes the database.
+
 ## 1.1.1
 
 ### New

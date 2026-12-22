@@ -251,13 +251,14 @@ def claim_full_text(conn: sqlite3.Connection, *, now: int, limit: int) -> list[F
     if not feed_ids:
         return []
     rows = conn.execute(
-        f"""SELECT a.id, a.url FROM articles a INDEXED BY idx_articles_full_text_due
+        f"""SELECT a.id, a.url, (SELECT f.home FROM feeds f WHERE f.id = a.feed_id) AS home
+            FROM articles a INDEXED BY idx_articles_full_text_due
             WHERE a.feed_id IN ({','.join('?' * len(feed_ids))}) AND a.full_status IS NULL AND a.read_at IS NULL
               AND a.url IS NOT NULL AND a.fetched_at >= ?
             ORDER BY a.id DESC LIMIT ?""",
         [*feed_ids, now - FULL_TEXT_MAX_AGE_SECONDS, limit],
     ).fetchall()
-    jobs = [FullTextJob(row["id"], row["url"]) for row in rows]
+    jobs = [FullTextJob(row["id"], row["url"], from_internet=not row["home"]) for row in rows]
     for job in jobs:
         conn.execute(
             "UPDATE articles SET full_status = 'working', full_attempted_at = ? WHERE id = ?", (now, job.article_id)
@@ -272,12 +273,12 @@ def reset_interrupted_full_text(conn: sqlite3.Connection) -> int:
 
 def full_text_job(conn: sqlite3.Connection, user_id: int, article_id: int) -> FullTextJob:
     """What fetching one article's full text on request needs; its address, or a message when it has none."""
-    row = conn.execute(f"SELECT a.id, a.url {_FROM} WHERE a.id = ? AND f.user_id = ?", (article_id, user_id)).fetchone()
+    row = conn.execute(f"SELECT a.id, a.url, f.home {_FROM} WHERE a.id = ? AND f.user_id = ?", (article_id, user_id)).fetchone()
     if row is None:
         raise NotFound("Article not found")
     if not row["url"]:
         raise InvalidInput("This article has no web page to fetch")
-    return FullTextJob(row["id"], row["url"])
+    return FullTextJob(row["id"], row["url"], from_internet=not row["home"])
 
 
 def full_text_state(conn: sqlite3.Connection, user_id: int, article_id: int) -> tuple[str | None, str | None, str | None]:

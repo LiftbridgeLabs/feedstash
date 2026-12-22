@@ -18,7 +18,7 @@ from app.pages.fetch import NotAWebPage, PageError, fetch_page
 async def fetch(db: Database, client: httpx.AsyncClient, job: FullTextJob) -> tuple[str | None, str | None]:
     """Fetches and stores one article's full text. Returns (content, error); exactly one is set."""
     try:
-        page = await fetch_page(client, job.url)
+        page = await fetch_page(client, job.url, from_internet=job.from_internet)
         content, error = page.html, None if page.html else "Couldn't find the article on its page"
     except (PageError, NotAWebPage) as exc:
         content, error = None, str(exc)

@@ -502,6 +502,11 @@ MIGRATIONS: list[str] = [
     INSERT OR IGNORE INTO app_settings (key, value)
     SELECT 'fetch.allow_private', '1' WHERE (SELECT COUNT(*) FROM users) > 1;
     """,
+    # 29: whether a feed was last fetched from the server's own network. Only then may its links point there too.
+    # Filled in by each fetch; until then a feed counts as one from the internet.
+    """
+    ALTER TABLE feeds ADD COLUMN home INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

@@ -245,6 +245,10 @@ only public internet addresses. Feeds on your own network stop updating and say 
 an admin turns on **Settings → Admin → Home network**: fine for a household that trusts each other, not for
 people you wouldn't let onto your network. `FETCH_PUBLIC_ONLY` settles it either way from the server's settings.
 
+Only you can point FeedStash at your network. When an address comes from the internet (a public site redirects
+there, a public feed's article links there, or an email has it as a link), FeedStash fetches it only if it's public:
+some devices do things when an address is merely opened. Feeds you follow on your own network can still link to it.
+
 The one thing it never fetches, for anyone, is a link-local address (169.254.x.x, fe80::), where cloud metadata
 services hand out credentials.
 

@@ -113,6 +113,7 @@ def store_result(db: Database, feed: FeedFetchState, result: FetchResult, *, ret
             return 0
         if result.url == secure_url(feed.url):  # it answered on https after refusing http (or redirected there)
             feeds_repo.upgrade_to_https(conn, feed.id, feed.url, result.url)
+        feeds_repo.set_home(conn, feed.id, result.home)
         if result.not_modified:
             feeds_repo.record_checked(conn, feed.id, fetched_at=now, error=None)
             return 0
