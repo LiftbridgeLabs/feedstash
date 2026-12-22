@@ -290,9 +290,39 @@ def test_a_managed_server_hides_what_its_host_looks_after(browser_page, start_se
 
 def test_admins_see_what_decides_private_addresses(reader):
     # The test server sets FETCH_PUBLIC_ONLY itself (its feeds are on this machine), so the card says so and offers
-    # no choice. The choice itself is tested in tests/test_private_addresses.py.
+    # no choice.
     reader.js("location.hash = '#/settings/admin'")
     card = "document.querySelector('[data-fetching-section]')"
-    assert reader.wait_for(f"{card} && !{card}.hidden && {card}.textContent.includes('on its own network too')")
+    assert reader.wait_for(f"{card} && !{card}.hidden && {card}.textContent.includes('Everyone with an account can')")
     assert reader.js(f"{card}.textContent.includes('FETCH_PUBLIC_ONLY')") is True
     assert reader.js("document.querySelector('[data-fetching=allow]')") is None
+
+
+def test_the_home_network_choice_appears_only_once_someone_else_is_invited(browser_page, start_server):
+    server = start_server(FETCH_PUBLIC_ONLY="")
+    page = browser_page
+    page.goto(server.base_url + "/auth/login")
+    assert page.wait_for("!!window.reader", timeout=20)
+    page.js("location.hash = '#/settings/admin'")
+    card = "document.querySelector('[data-fetching-section]')"
+    choice = "document.querySelector('[data-fetching=allow]')"
+    assert page.wait_for(f"!!{choice}")  # loaded, and still hidden: there's nobody else to decide about
+    assert page.js(f"{card}.hidden") is True
+
+    page.js("document.querySelector('[data-settings=invite]').click()")
+    assert page.wait_for("!!document.querySelector('dialog.modal [name=days]')")
+    page.js("document.querySelector('dialog.modal [type=submit]').click()")
+    assert page.wait_for("document.querySelector('dialog.modal')?.textContent.includes('Send this link')")
+    page.js("document.querySelector('dialog.modal [type=submit]').click()")
+    assert page.wait_for(f"{card} && !{card}.hidden && !!{choice}")
+    assert page.js(f"{choice}.checked") is False
+    assert "only reads websites on the internet" in page.js(f"{card}.textContent")
+    page.js(f"{choice}.click()")
+    assert page.wait_for(f"{choice}?.checked && !{choice}.disabled")
+    assert page.wait_for("document.body.textContent.includes('Feeds from your home network allowed')")
+    assert "only reads websites on the internet" not in page.js(f"{card}.textContent")
+
+    # Canceling the invite leaves nothing to decide again.
+    page.js("document.querySelector('[data-settings=cancel-invite]').click()")
+    assert page.wait_for(f"{card}.hidden")
+    assert not page.errors, page.errors

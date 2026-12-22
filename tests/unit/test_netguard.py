@@ -147,7 +147,7 @@ def test_public_only_refuses_a_name_that_points_inside(public_only, monkeypatch)
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("172.17.0.1", 0))]
 
     monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
-    with pytest.raises(netguard.BlockedAddress, match="only fetches public addresses"):
+    with pytest.raises(netguard.BlockedAddress, match="only fetches from the internet"):
         run(netguard.check_host("inside.example.com"))
 
 
@@ -156,7 +156,7 @@ def test_public_only_says_why_following_a_feed_on_the_machine_itself_failed(publ
         async with create_client() as client:
             await Fetcher(client).discover("http://127.0.0.1:8672/api/health")
 
-    with pytest.raises(FetchError, match="only fetches public addresses"):
+    with pytest.raises(FetchError, match="only fetches from the internet"):
         run(follow())
 
 
@@ -173,7 +173,7 @@ def test_public_only_checks_the_address_connected_to_not_only_the_name(public_on
         async with httpx.AsyncClient(transport=netguard.GuardedTransport()) as client:
             await client.get("http://rebind.example.com/")
 
-    with pytest.raises(netguard.BlockedAddress, match="points to a private one"):
+    with pytest.raises(netguard.BlockedAddress, match="is on the server's own network"):
         run(fetch())
 
 
@@ -184,7 +184,7 @@ def test_a_mailbox_on_the_inside_is_refused_before_anything_connects(public_only
                         lambda host, port, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("10.0.0.5", port))])
     connected = []
     monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: connected.append(args))
-    with pytest.raises(MailError, match="only connects to public addresses"):
+    with pytest.raises(MailError, match="only connects to addresses on the internet"):
         Mailbox(MailboxConfig(host="mail.inside.example.com", port=993, username="u", password="p")).__enter__()
     assert connected == []
 
@@ -260,7 +260,7 @@ def deciding():
 
 
 def test_a_server_that_decides_for_itself_is_asked_before_each_fetch(deciding):
-    with pytest.raises(netguard.BlockedAddress, match="An admin can allow private ones in Settings → Admin"):
+    with pytest.raises(netguard.BlockedAddress, match="An admin can change that in Settings → Admin → Home network"):
         run(netguard.check_host("192.168.1.20"))
     deciding["public_only"] = False
     run(netguard.check_host("192.168.1.20"))

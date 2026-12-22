@@ -1,5 +1,5 @@
 """Private addresses when FETCH_PUBLIC_ONLY isn't set: one person's server reaches its own network, a shared one
-doesn't unless an admin allows it (Settings → Admin → Private addresses)."""
+doesn't unless an admin allows it (Settings → Admin → Home network)."""
 
 from test_auth import PASSWORD, client_for, set_up
 from test_invites import token_of
@@ -16,12 +16,12 @@ def test_a_server_stops_reaching_its_own_network_once_someone_else_is_invited(st
     invite = owner.post("/api/invites", json={"days": 7}).json()
     assert owner.get("/api/admin/fetching").json()["shared"] is True
     refused = owner.post("/api/feeds", json={"url": f"{feed_server}/longreads.xml"})
-    assert refused.status_code == 400 and "only fetches public addresses" in refused.json()["detail"]
+    assert refused.status_code == 400 and "only fetches from the internet" in refused.json()["detail"]
     assert "Settings → Admin" in refused.json()["detail"]
     # The feed followed earlier stays, stops updating and says why.
     owner.post("/api/refresh", json={"scope": "all"})
     [feed] = owner.get("/api/tree").json()["feeds"]
-    assert "only fetches public addresses" in feed["last_error"]
+    assert "only fetches from the internet" in feed["last_error"]
 
     # Canceling the invite makes it one person's server again.
     assert owner.delete(f"/api/invites/{invite['id']}").status_code == 200

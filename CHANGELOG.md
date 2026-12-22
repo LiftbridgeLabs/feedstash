@@ -9,7 +9,8 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 - **A shared server keeps its accounts off your home network.** Once a server has a second account, or an invite
   waiting, feeds, saved pages and mailboxes are fetched only at public internet addresses, so nobody with an
   account can point one at your router or another app at home. Your own server with one account works as before.
-  To let everyone follow feeds on your network, turn on Settings → Admin → Private addresses.
+  To let everyone follow feeds on your network, turn it on under Settings → Admin → Home network, which
+  appears once there's someone to share with.
 
 ### Fixes
 - **Download everything works in a locked-down container.** A container run with its own files read-only and no
@@ -25,7 +26,7 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 
 ### After you update
 - A server that already had more than one account keeps fetching private addresses, so nothing you follow stops.
-  If nobody needs feeds on your own network, turn it off under Settings → Admin → Private addresses.
+  If nobody needs feeds on your own network, turn it off under Settings → Admin → Home network.
 
 ## 1.1.0
 

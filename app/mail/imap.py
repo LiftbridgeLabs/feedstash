@@ -63,7 +63,7 @@ class Mailbox:
             self._imap = connect(config.host, config.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT)
         except BlockedAddress as exc:
             # The guard's words are about fetching; a mailbox is connected to.
-            raise MailError(str(exc).replace("only fetches", "only connects to")
+            raise MailError(str(exc).replace("only fetches from", "only connects to addresses on")
                             .replace("doesn't fetch", "doesn't connect to")) from exc
         except ssl.SSLCertVerificationError as exc:
             raise MailError(f"{config.host} didn't present a valid certificate for its name ({exc.verify_message})") from exc

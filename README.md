@@ -149,7 +149,7 @@ All settings are environment variables (see `.env.example`).
 | `ACCOUNT_LIMIT` | `0` | How many accounts the server takes, counting invites not yet used; `0` for no limit. Add account, invites and first-time Google or single sign-on sign-ins stop at the limit. |
 | `STORAGE_LIMIT_GB` | `0` | How much the database and uploaded pictures may take. At the limit, new stash saves, pictures and imports stop with a message (feeds keep updating, and their cleanup keeps them in bounds), and Settings shows how much is used. `0` for no limit. |
 | `EMAIL_DAILY_LIMIT` | `0` | How many emails (password-reset links, invites, test messages) the server sends in a day, counted in UTC; `0` for no limit. Past it, sending waits until the next day and says so. For hosts whose servers share one sending account. |
-| `FETCH_PUBLIC_ONLY` | *(not set)* | Whether feeds, saved pages and connected mailboxes are fetched only at public internet addresses: nothing on the server's own network, and no address the server itself holds. Not set, FeedStash decides: your own network works while the server has one account, and stops once there's a second account or an invite waiting, unless an admin allows it under Settings → Admin → Private addresses. `true` or `false` settles it either way and hides that choice. |
+| `FETCH_PUBLIC_ONLY` | *(not set)* | Whether feeds, saved pages and connected mailboxes are fetched only at public internet addresses: nothing on the server's own network, and no address the server itself holds. Not set, FeedStash decides: your own network works while the server has one account, and stops once there's a second account or an invite waiting, unless an admin allows it under Settings → Admin → Home network. `true` or `false` settles it either way and hides that choice. |
 | `FETCH_REFUSE` | | More addresses or networks FeedStash never fetches, comma-separated, like `203.0.113.7, 2001:db8::/48`. `FETCH_PUBLIC_ONLY` already refuses the addresses the server itself holds; a container can't see the public address of the machine it runs on, or of a router in front of it, so name those here. |
 | `MANAGED` | `false` | For a server you run for someone else: hides Sending email and Sign-in from its admins (and refuses changes to them) and turns off the update notice, since you set those in the server's settings and update it yourself. Accounts, invites and Logs stay with its admins. |
 | `SMTP_HOST` | | The SMTP server that sends email (Forgot password?, invites), like `mail.smtp2go.com`. Or set email up in Settings → Admin → Sending email, which takes its place. |
@@ -242,7 +242,7 @@ with one account it fetches anything on your own network, because people follow 
 A fetch can be aimed anywhere, so **an account that can reach your network can read what answers on it** (a saved
 link's copy shows what came back). So once a server has a second account, or an invite waiting, FeedStash fetches
 only public internet addresses. Feeds on your own network stop updating and say why. To allow them for everyone,
-an admin turns on **Settings → Admin → Private addresses**: fine for a household that trusts each other, not for
+an admin turns on **Settings → Admin → Home network**: fine for a household that trusts each other, not for
 people you wouldn't let onto your network. `FETCH_PUBLIC_ONLY` settles it either way from the server's settings.
 
 The one thing it never fetches, for anyone, is a link-local address (169.254.x.x, fe80::), where cloud metadata

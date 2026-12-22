@@ -134,10 +134,9 @@ def _refusal(host: str, addresses: list[str] | None = None) -> BlockedAddress:
             return BlockedAddress(f"This FeedStash doesn't fetch {host}")
         return BlockedAddress(f"This FeedStash doesn't fetch the address {host} points to")
     # Only where the server decided this for itself can an admin change it in the app.
-    hint = ". An admin can allow private ones in Settings → Admin" if _decide is not None else ""
-    if addresses is None:
-        return BlockedAddress(f"This FeedStash only fetches public addresses, and {host} isn't one{hint}")
-    return BlockedAddress(f"This FeedStash only fetches public addresses ({host} points to a private one){hint}")
+    hint = ". An admin can change that in Settings → Admin → Home network" if _decide is not None else ""
+    return BlockedAddress(f"This FeedStash only fetches from the internet, and {host} is on the server's own "
+                          f"network{hint}")
 
 
 def checked_addresses(host: str, port: int) -> list[str]:

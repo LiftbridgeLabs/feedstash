@@ -1,4 +1,4 @@
-/* Settings → Admin → Private addresses: whether a server with several accounts fetches on its own network. */
+/* Settings → Admin → Home network: whether a server with several accounts fetches on its own network. */
 
 import { api } from './api.js';
 import { toast } from './dialogs.js';
@@ -7,7 +7,7 @@ import { $, esc } from './util.js';
 export function fetchingSectionHTML() {
   return `
     <div data-fetching-section hidden>
-      <h3>Private addresses</h3>
+      <h3>Home network</h3>
       <div data-fetching-body><p class="muted">Loading…</p></div>
     </div>`;
 }
@@ -15,31 +15,35 @@ export function fetchingSectionHTML() {
 function body(info) {
   if (info.fixed) {
     return `<p class="muted">${info.public_only
-      ? 'This server fetches feeds, saved pages and mailboxes only at public internet addresses.'
-      : 'This server fetches feeds, saved pages and mailboxes on its own network too.'}
-      Its <code>FETCH_PUBLIC_ONLY</code> setting decides that.</p>`;
+      ? 'FeedStash only reads websites on the internet, not other devices on the server\'s network.'
+      : 'Everyone with an account can follow feeds and save pages from other devices on the server\'s network.'}
+      The <code>FETCH_PUBLIC_ONLY</code> setting decides that.</p>`;
   }
-  const now = !info.shared
-    ? "You have the only account, so feeds and saved pages on your own network work. Once someone else has an account or an invite, FeedStash fetches only public internet addresses unless you allow private ones here."
-    : info.allow_private
-      ? "Every account can follow feeds and save pages on this server's own network."
-      : "This server has more than one account or an invite waiting, so it fetches only public internet addresses. Feeds on your own network stop updating and say why in Organize.";
   return `
-    <p class="muted">${esc(now)}</p>
-    <p class="muted">Allowing them lets anyone with an account read what answers on your network, like a
-      router's page or another app.</p>
+    <p class="muted">${info.allow_private
+      ? 'Everyone with an account can use this FeedStash to read from other devices in your home, like your router.'
+      : `Other people can use this FeedStash, so it only reads websites on the internet. That keeps them from using
+        it to look at your router or other devices in your home.`}</p>
     <label class="check"><input type="checkbox" data-fetching="allow" ${info.allow_private ? 'checked' : ''}>
-      Allow private addresses when there's more than one account</label>`;
+      Let everyone here follow feeds and save pages from my home network</label>
+    <p class="muted">Most people don't need this. It's for following a feed from another app or device at home,
+      when you trust everyone with an account.</p>`;
 }
 
-/** Shows the section (admins of a server nobody else hosts) and fills it in. */
+/** With one account there's nothing to decide, so the card waits until there's a second one or an invite. */
+function show(section, info) {
+  section.hidden = !info.fixed && !info.shared;
+  $('[data-fetching-body]', section).innerHTML = body(info);
+}
+
+/** Fills the section in, for admins of a server nobody else hosts. */
 export async function loadFetching(root) {
   const section = $('[data-fetching-section]', root);
   if (!section) return;
-  section.hidden = false;
   try {
-    $('[data-fetching-body]', section).innerHTML = body(await api('GET', '/api/admin/fetching'));
+    show(section, await api('GET', '/api/admin/fetching'));
   } catch (err) {
+    section.hidden = false;
     $('[data-fetching-body]', section).innerHTML = `<p class="muted">${esc(err.message)}</p>`;
   }
 }
@@ -51,8 +55,8 @@ export function wireFetching(root) {
     e.target.disabled = true; // one change at a time: a second click can't race the first one's answer
     try {
       const info = await api('PUT', '/api/admin/fetching', { allow_private: e.target.checked });
-      $('[data-fetching-body]', section).innerHTML = body(info);
-      toast(info.allow_private ? 'Private addresses allowed' : 'Private addresses no longer allowed');
+      show(section, info);
+      toast(info.allow_private ? 'Feeds from your home network allowed' : 'Only websites on the internet from now on');
     } catch (err) {
       e.target.checked = !e.target.checked;
       e.target.disabled = false;

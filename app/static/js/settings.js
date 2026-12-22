@@ -228,11 +228,11 @@ export function showSettings({ switching = false } = {}) {
       <div data-invite-list></div>
     </div>`)}
 
+    ${card(fetchingSectionHTML())}
+
     ${card(signInSectionHTML())}
 
     ${card(emailSectionHTML())}
-
-    ${card(fetchingSectionHTML())}
 
     ${card(logsSectionHTML())}
 
@@ -480,7 +480,7 @@ async function loadAbout() {
 
 /* ---- accounts (admins) */
 
-/** The Private addresses card depends on how many accounts and invites there are, so it follows both lists. On a
+/** The Home network card depends on how many accounts and invites there are, so it follows both lists. On a
     managed server whoever hosts it decides, and the card stays hidden. */
 function refreshFetching() {
   if (server && !server.managed) loadFetching(els.settings);
