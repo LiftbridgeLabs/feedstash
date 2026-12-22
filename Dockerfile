@@ -8,7 +8,7 @@ COPY clients/email-worker/src ./src
 RUN npx --yes esbuild@0.28.2 src/index.js --bundle --format=esm --minify --outfile=/out/feedstash-email-worker.js
 
 # Pinned to an exact image, like requirements.txt; Dependabot proposes updates.
-FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
 
 ARG VERSION=dev
 ARG REVISION=unknown
