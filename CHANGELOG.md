@@ -3,7 +3,7 @@
 What changed in each FeedStash release, newest first. Before you update, check **Before you update** for anything
 to do first, like taking a backup. Admins see the rest of a release's notes in FeedStash after updating.
 
-## Unreleased
+## 1.1.1
 
 ### New
 - **A shared server keeps its accounts off your home network.** Once a server has a second account, or an invite
@@ -25,6 +25,9 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
   described above. Either value hides the choice in Settings.
 - `FETCH_REFUSE`: more addresses or networks never to fetch, for the public address of the machine or router in
   front of a server that fetches only public addresses.
+
+### Before you update
+- Take a backup: this update changes the database.
 
 ### After you update
 - A server that already had more than one account keeps fetching private addresses, so nothing you follow stops.
