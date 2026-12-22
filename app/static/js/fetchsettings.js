@@ -21,9 +21,9 @@ function body(info) {
   }
   return `
     <p class="muted">${info.allow_private
-      ? 'Everyone with an account can use this FeedStash to read from other devices in your home, like your router.'
+      ? "Everyone with an account can use this FeedStash to open things on your home network that don't ask for a password, like a printer or a smart home device."
       : `Other people can use this FeedStash, so it only reads websites on the internet. That keeps them from using
-        it to look at your router or other devices in your home.`}</p>
+        it to open things on your home network that don't ask for a password, like a printer or a smart home device.`}</p>
     <label class="check"><input type="checkbox" data-fetching="allow" ${info.allow_private ? 'checked' : ''}>
       Let everyone here follow feeds and save pages from my home network</label>
     <p class="muted">Most people don't need this. It's for following a feed from another app or device at home,
