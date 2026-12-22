@@ -288,3 +288,26 @@ def test_the_setting_left_blank_means_the_server_decides():
     assert Settings(secret_key="x" * 40, fetch_public_only="").fetch_public_only is None
     assert Settings(secret_key="x" * 40, fetch_public_only="true").fetch_public_only is True
     assert Settings(secret_key="x" * 40, fetch_public_only="false").fetch_public_only is False
+
+
+@pytest.mark.parametrize("address", [
+    "64:ff9b::c0a8:101",  # NAT64 of 192.168.1.1
+    "::192.168.1.1", "::ffff:0:192.168.1.1", "::ffff:192.168.1.1", "2002:c0a8:101::1", "fec0::1",
+])
+def test_public_only_refuses_a_private_address_written_as_ipv6(public_only, address):
+    with pytest.raises(netguard.BlockedAddress):
+        run(netguard.check_host(address))
+    with pytest.raises(netguard.BlockedAddress):
+        netguard.checked_addresses(address, 993)
+
+
+@pytest.mark.parametrize("address", [
+    "64:ff9b::a9fe:a9fe", "::169.254.169.254", "::ffff:0:169.254.169.254", "2002:a9fe:a9fe::1", "64:ff9b::6464:64c8",
+])
+def test_the_metadata_service_is_refused_for_everyone_however_its_written(address):
+    with pytest.raises(netguard.BlockedAddress, match="link-local"):
+        run(netguard.check_host(address))
+
+
+def test_public_sites_still_work_on_a_nat64_network(public_only):
+    assert netguard.checked_addresses("64:ff9b::808:808", 993) == ["64:ff9b::808:808"]

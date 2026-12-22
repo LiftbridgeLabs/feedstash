@@ -8,14 +8,16 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 ### New
 - **A shared server keeps its accounts off your home network.** Once a server has a second account, or an invite
   waiting, feeds, saved pages and mailboxes are fetched only at public internet addresses, so nobody with an
-  account can use it to open things at home that don't ask for a password, like a printer or a smart home device. Your own server with one account works as before.
-  To let everyone follow feeds on your network, turn it on under Settings → Admin → Home network, which
-  appears once there's someone to share with.
+  account can use it to open things at home that don't ask for a password, like a printer or a smart home device.
+  Your own server with one account works as before. To let everyone follow feeds on your network, turn it on under
+  Settings → Admin → Home network, which appears once there's someone to share with.
 
 ### Fixes
 - **Download everything works in a locked-down container.** A container run with its own files read-only and no
   temporary folder failed the export with a server error; FeedStash now uses its data folder instead.
 - The Docker image starts its health check and commands faster.
+- The Docker image has the latest security updates for its system packages, and no longer includes Python's
+  installer, which FeedStash doesn't use.
 
 ### Settings
 - `FETCH_PUBLIC_ONLY`: `true` fetches feeds, saved pages and connected mailboxes only at public internet addresses,

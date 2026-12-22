@@ -33,6 +33,11 @@ import httpx
 
 _ALSO_BLOCKED = {ipaddress.ip_address("100.100.100.200"), ipaddress.ip_address("fd00:ec2::254")}
 
+# IPv6 ranges whose last 32 bits are an IPv4 address that a gateway or the system may connect to instead: NAT64, the
+# old "IPv4-compatible" form, and IPv4-translated. On a NAT64 network every IPv4-only site is reached this way, so
+# what counts is the address inside.
+_IPV4_INSIDE = tuple(ipaddress.ip_network(n) for n in ("64:ff9b::/96", "::/96", "::ffff:0:0:0/96"))
+
 
 log = logging.getLogger("feedstash.netguard")
 
@@ -107,20 +112,33 @@ def _parse(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None
     return ip
 
 
-def _link_local(address: str) -> bool:
+def _forms(address: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The address and any IPv4 address inside it; each has to be one FeedStash fetches. Empty for a name."""
     ip = _parse(address)
-    return ip is not None and (ip.is_link_local or ip in _ALSO_BLOCKED)
+    if ip is None:
+        return []
+    if isinstance(ip, ipaddress.IPv6Address):
+        if any(ip in network for network in _IPV4_INSIDE):
+            return [ip, ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)]
+        if ip.sixtofour:
+            return [ip, ip.sixtofour]
+    return [ip]
+
+
+def _link_local(address: str) -> bool:
+    return any(ip.is_link_local or ip in _ALSO_BLOCKED for ip in _forms(address))
 
 
 def _blocked(address: str) -> bool:
-    ip = _parse(address)
-    if ip is None:
-        return False
-    if ip.is_link_local or ip in _ALSO_BLOCKED or any(ip in network for network in _refused if network.version == ip.version):
+    if _link_local(address):
         return True
-    # is_global leaves out private, loopback, shared (100.64/10), link-local, multicast and reserved ranges; a
-    # public address can still be this machine's own.
-    return _public_only and (not ip.is_global or _is_own(str(ip)))
+    forms = _forms(address)
+    if any(ip in network for ip in forms for network in _refused if network.version == ip.version):
+        return True
+    # is_global leaves out private, loopback, shared (100.64/10), link-local, multicast and reserved ranges, but not
+    # IPv6's old site-local one; a public address can still be this machine's own.
+    return _public_only and any(
+        not ip.is_global or getattr(ip, "is_site_local", False) or _is_own(str(ip)) for ip in forms)
 
 
 def _refusal(host: str, addresses: list[str] | None = None) -> BlockedAddress:

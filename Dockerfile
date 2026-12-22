@@ -1,6 +1,6 @@
 # The Cloudflare email worker as one file people paste into the Cloudflare dashboard (Settings → Apps offers it as a
 # download), bundled here so it always matches clients/email-worker. Pinned like the image below.
-FROM node:22-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS email-worker
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS email-worker
 WORKDIR /worker
 COPY clients/email-worker/package.json clients/email-worker/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
@@ -8,7 +8,7 @@ COPY clients/email-worker/src ./src
 RUN npx --yes esbuild@0.28.2 src/index.js --bundle --format=esm --minify --outfile=/out/feedstash-email-worker.js
 
 # Pinned to an exact image, like requirements.txt; Dependabot proposes updates.
-FROM python:3.13-slim@sha256:8d9d0b8bcf6506481eae4907c18f5e3e7902e629f5f6d684f9e7c32e85e3ddf0
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 ARG VERSION=dev
 ARG REVISION=unknown
@@ -32,7 +32,10 @@ ENV FEEDSTASH_VERSION=${VERSION} \
 WORKDIR /srv
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# pip has done its job once the packages are in. It carries its own older copies of other libraries, so it goes.
+RUN pip install -r requirements.txt \
+    && python -m pip uninstall -y pip \
+    && rm -rf "$(python -c 'import ensurepip, os; print(os.path.dirname(ensurepip.__file__))')"
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY app ./app
