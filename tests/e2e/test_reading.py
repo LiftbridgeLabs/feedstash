@@ -178,28 +178,34 @@ def test_a_feed_set_to_open_on_the_website_opens_a_tab_instead(reader, subscript
     assert reader.js("window.opened.length") == 1
 
 
-# Makes the first request to `path` fail after `delay` ms, as on a connection that drops; later ones go through.
-# window.sent lists what each request to it asked for.
-FAIL_FIRST = """((path, delay) => {
+# Holds the first request to `path` until window.failIt() is called, then fails it, as on a connection that drops;
+# later ones go through. window.sent lists what each request to it asked for; window.failed says the failure happened.
+FAIL_FIRST = """((path) => {
   const real = window.fetch;
   window.sent = [];
+  window.failed = false;
   window.fetch = (url, opts) => {
     if (!String(url).includes(path)) return real(url, opts);
     window.sent.push(JSON.parse(opts.body));
     if (window.sent.length > 1) return real(url, opts);
-    return new Promise((_, reject) => setTimeout(() => reject(new Error('offline')), delay));
+    return new Promise((_, reject) => {
+      window.failIt = () => { window.failed = true; reject(new Error('offline')); };
+    });
   };
 })"""
+SERVER_STARRED = "fetch('/api/tree').then(r => r.json()).then(t => t.starred_count)"
 
 
 def test_a_failed_save_of_read_state_doesnt_undo_a_newer_choice(reader):
-    reader.js(FAIL_FIRST + "('/api/articles/mark', 2500)")
+    reader.js(FAIL_FIRST + "('/api/articles/mark')")
     reader.press("n")  # the first article, without opening it
     reader.press("m")
-    reader.pump(1.2)  # "read" is on its way, and will fail
-    assert reader.js("window.sent.length") == 1
+    assert reader.wait_for("window.sent.length === 1")  # "read" is on its way, and will fail
     reader.press("m")  # keep it unread after all
-    reader.pump(9)  # the failure, then well past the retry
+    reader.pump(1.5)  # long enough for the old code to have sent "unread" beside it
+    reader.js("window.failIt()")
+    assert reader.wait_for("window.sent.length === 2")
+    reader.pump(7)  # well past the retry a failed save schedules
     assert [call["read"] for call in reader.js("window.sent")] == [True, False]
     assert reader.js("document.querySelectorAll('.item.read').length") == 0
     assert reader.js(TOTAL_UNREAD) == 75
@@ -207,23 +213,28 @@ def test_a_failed_save_of_read_state_doesnt_undo_a_newer_choice(reader):
 
 
 def test_a_failed_save_is_tried_again_when_nothing_newer_was_chosen(reader):
-    reader.js(FAIL_FIRST + "('/api/articles/mark', 200)")
+    reader.js(FAIL_FIRST + "('/api/articles/mark')")
     reader.press("n")
     reader.press("m")
-    assert reader.wait_for("window.sent.length === 2", timeout=12)
-    reader.pump(0.5)
-    assert reader.js(SERVER_UNREAD) == 74
+    assert reader.wait_for("window.sent.length === 1")
+    reader.js("window.failIt()")
+    assert reader.wait_for(SERVER_UNREAD + ".then(n => n === 74)", timeout=15)
+    assert len(reader.js("window.sent")) == 2
 
 
 def test_read_later_pressed_twice_keeps_the_count_right_when_a_save_fails(reader):
     reader.press("n")
     reader.press("s")
     assert reader.wait_for("reader.state.tree.starred_count === 1")
-    reader.settle()
-    reader.js(FAIL_FIRST + "('/star', 800)")
+    assert reader.wait_for(SERVER_STARRED + ".then(n => n === 1)")
+    reader.js(FAIL_FIRST + "('/star')")
     reader.press("n")
     reader.press("s")
+    assert reader.wait_for("window.sent.length >= 1")
     reader.press("s")  # changed your mind before the first save came back
-    reader.pump(2.5)
+    reader.pump(0.5)
+    reader.js("window.failIt()")
+    assert reader.wait_for("window.failed")
+    assert reader.settle()
     assert reader.js("reader.state.tree.starred_count") == 1
-    assert reader.js("fetch('/api/tree').then(r => r.json()).then(t => t.starred_count)") == 1
+    assert reader.js(SERVER_STARRED) == 1

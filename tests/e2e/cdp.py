@@ -76,9 +76,14 @@ class Page:
     def settle(self, quiet: float = 0.3, timeout: float = 10) -> bool:
         """Waits until the page has had no request under way for `quiet` seconds."""
         deadline = time.monotonic() + timeout
+        quiet_since = None  # when the last request ended; a new one starts the count again
         while time.monotonic() < deadline:
-            self.pump(quiet)
-            if not self.loading:
+            self.pump(0.05)
+            if self.loading:
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = time.monotonic()
+            elif time.monotonic() - quiet_since >= quiet:
                 return True
         return False
 

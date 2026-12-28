@@ -287,6 +287,9 @@ export function toggleArticle(id) {
 // The latest choice per article that the server hasn't been sent yet. One map, so a newer choice replaces an older
 // one instead of sitting beside it; sends go one after another, so an older send can't land after a newer one.
 const pendingMarks = new Map(); // article id -> read
+// Your last choice per article, kept after it's sent: a failed save looks here, since the send made as the page is
+// hidden can have taken a newer choice out of pendingMarks already.
+const lastChoice = new Map(); // article id -> read
 const MARK_CHUNK = 1000; // the API takes 2,000 ids at a time
 let flushTimer = null;
 let flushing = Promise.resolve();
@@ -297,6 +300,7 @@ export function setRead(a, read) {
   const feed = feedById(a.feed_id);
   if (feed) feed.unread = Math.max(0, feed.unread + (read ? -1 : 1));
   pendingMarks.set(a.id, read);
+  lastChoice.set(a.id, read);
   updateItem(a);
   scheduleNavRender();
   if (!flushTimer) flushTimer = setTimeout(flushMarks, 800);
@@ -323,7 +327,8 @@ async function sendMarks(keepalive) {
       } catch (err) {
         failure = err;
         // Tried again later, except where you've chosen again since: that choice is the one to send.
-        chunk.filter((id) => !pendingMarks.has(id)).forEach((id) => pendingMarks.set(id, read));
+        chunk.filter((id) => !pendingMarks.has(id) && lastChoice.get(id) === read)
+          .forEach((id) => pendingMarks.set(id, read));
       }
     }
   }
