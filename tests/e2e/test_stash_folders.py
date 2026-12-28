@@ -113,7 +113,7 @@ def test_the_sidebar_plus_menus_and_row_spacing(reader):
     page.js("document.querySelector('dialog[open] [data-cancel]').click()")
 
     page.js("document.querySelector('[data-action=\"stash-menu\"]').click()")
-    assert page.wait_for(f"{menu_labels} === 'Save something…|New stash folder…'")
+    assert page.wait_for(f"{menu_labels} === 'Save something…|New stash folder…|New smart list…'")
     page.js("document.body.click()")
 
     # Organize feeds moved out of the sidebar; it's reached from Settings now.
@@ -122,6 +122,26 @@ def test_the_sidebar_plus_menus_and_row_spacing(reader):
     page.js("reader.setPref('density', 'compact')")
     assert page.wait_for("document.documentElement.dataset.density === 'compact'")
     assert page.js("JSON.parse(localStorage.getItem('reader.prefs')).density") == "compact"
+
+
+def test_a_smart_list_made_from_the_sidebar_plus_menu(reader):
+    page = reader
+    for title, tag in (("Soup", "recipes"), ("Shelf", "wood")):
+        page.js(f"reader.api('POST', '/api/items', {{type: 'snippet', title: '{title}', content: 'x', tags: ['{tag}']}})")
+    page.js("document.querySelector('[data-action=\"stash-menu\"]').click()")
+    page.js("document.querySelector('#context-menu button:last-child').click()")
+    assert page.wait_for("document.querySelector('dialog[open]')?.textContent.includes('New smart list')")
+
+    # It needs a name, and says so instead of closing.
+    page.js("document.querySelector('dialog[open] [name=tag]').value = 'recipes'")
+    page.js("document.querySelector('dialog[open] form').requestSubmit()")
+    assert page.wait_for("document.querySelector('dialog[open]')?.textContent.includes('Give the smart list a name')")
+    page.js("document.querySelector('dialog[open] [name=name]').value = 'Things to cook'")
+    page.js("document.querySelector('dialog[open] form').requestSubmit()")
+
+    # It's in the sidebar and opens, showing only what matches.
+    assert page.wait_for("[...document.querySelectorAll('#nav .nav-row.active .nav-label')].some((e) => e.textContent === 'Things to cook')")
+    assert page.wait_for("[...document.querySelectorAll('#stash .item-title')].map((e) => e.textContent).join('|') === 'Soup'")
 
 
 def test_something_saved_elsewhere_shows_up_without_a_reload(reader):

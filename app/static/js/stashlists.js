@@ -112,20 +112,10 @@ function listFromForm(fd) {
   };
 }
 
-/** Saves what's on screen now (the search, and any type, tag or folder filter) as a smart list. */
-export async function saveCurrentAsSmartList() {
-  const view = state.route.id;
-  const ref = stashViewRef(view);
-  const values = {
-    name: state.stash.query || (view.startsWith('tag:') ? `#${view.slice(4)}` : '') || TYPE_LABELS[view] || '',
-    query: state.stash.query,
-    type: ITEM_TYPES.includes(view) ? view : '',
-    tag: view.startsWith('tag:') ? view.slice(4) : '',
-    folderId: ref.kind === 'folder' ? ref.id : null,
-  };
+async function createSmartList(values, { title, confirmText }) {
   const created = await modal({
-    title: 'Save as smart list',
-    confirmText: 'Save',
+    title,
+    confirmText,
     html: `<p class="muted">A smart list is a search that stays in your sidebar; it always shows what matches now.</p>
       ${listFormHTML(values)}`,
     onSubmit: (fd) => {
@@ -138,6 +128,23 @@ export async function saveCurrentAsSmartList() {
   await loadTree();
   navigate(`#/stash/list/${created.id}`);
   toast(`Saved “${created.name}”`);
+}
+
+/** Makes a smart list from an empty form (the sidebar's Stash "+"). */
+export const newSmartList = () => createSmartList({}, { title: 'New smart list', confirmText: 'Create' });
+
+/** Saves what's on screen now (the search, and any type, tag or folder filter) as a smart list. */
+export function saveCurrentAsSmartList() {
+  const view = state.route.id;
+  const ref = stashViewRef(view);
+  const values = {
+    name: state.stash.query || (view.startsWith('tag:') ? `#${view.slice(4)}` : '') || TYPE_LABELS[view] || '',
+    query: state.stash.query,
+    type: ITEM_TYPES.includes(view) ? view : '',
+    tag: view.startsWith('tag:') ? view.slice(4) : '',
+    folderId: ref.kind === 'folder' ? ref.id : null,
+  };
+  return createSmartList(values, { title: 'Save as smart list', confirmText: 'Save' });
 }
 
 export async function editSmartList(id) {

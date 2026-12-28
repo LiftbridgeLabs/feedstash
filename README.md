@@ -31,7 +31,7 @@ Everything you want to read, in one self-hosted app: the feeds you follow, and t
 - **Link previews and saved copies.** When you save a link, FeedStash fetches the page in the background: the list shows its title, description and image, and opening the item shows a readable copy of the article that stays even if the site changes or goes away.
 - **Full-text search.** Stash search covers titles, notes, links, tags and the text of saved pages, and matches other forms of a word ("reefs" finds "reef").
 - **Folders.** Keep saved items together by project or topic: make a folder in the sidebar, then drag items onto it, pick it as you save, or use the folder picker on an open item. An item is in one folder at a time; tags still work across everything.
-- **Smart lists.** Any search or filter can be saved to the sidebar with **Save as smart list**. It always shows what matches now.
+- **Smart lists.** Any search or filter can be saved to the sidebar with **Save as smart list**, or make one from scratch with the Stash **+**. It always shows what matches now.
 - **Rules.** Under **Settings → Stash → Stash rules**, say what happens to something new: by website, address, title, feed or kind, it can be tagged, filed in a folder or archived. Rules run on everything that arrives (except bulk imports), and **Run on everything saved** applies them to what's already there.
 - **Save articles.** "Save to stash" on any feed article (or press `b`).
 - **Import saved links** from Feedly boards, browser bookmarks, Pocket or Raindrop, choosing for each file where its links go and how they're tagged.

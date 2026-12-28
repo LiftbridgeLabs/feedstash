@@ -5,6 +5,9 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 
 ## Unreleased
 
+### New
+- **Make a smart list from the + next to Stash.** Before, you had to search or open a tag first to find it.
+
 ### Fixes
 - **Websites can't send FeedStash to your home network.** A site, feed or email could point it at an address on your
   own network, and some smart devices switch on or off when an address is opened. Now only you can: feeds you follow

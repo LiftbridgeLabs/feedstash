@@ -7,7 +7,7 @@ import { closeMenus, openContextMenu, openMenu } from './menus.js';
 import { reorderFeeds, reorderFolders } from './ordering.js';
 import { navigate } from './router.js';
 import { captureDialog, ITEM_DRAG, moveItemToFolder } from './stash.js';
-import { newStashFolder, reorderStashFolders } from './stashlists.js';
+import { newSmartList, newStashFolder, reorderStashFolders } from './stashlists.js';
 import {
   els, feedById, feedIdsIn, scopeTitle, showsFeeds, showsStash, stashFolderById, STASH_VIEWS, state, stashViewRef,
   sumUnread, unreadFor,
@@ -118,7 +118,7 @@ export function renderNav() {
     </div>`;
   if (showsStash()) html += `
     <div class="nav-section"><span>Stash</span>
-      <button class="icon-btn" data-action="stash-menu" title="Save something or make a folder">${icon('plus')}</button>
+      <button class="icon-btn" data-action="stash-menu" title="Save something, or make a folder or smart list">${icon('plus')}</button>
     </div>
     ${(stash.folders || []).map(stashFolderRow).join('')}
     ${(stash.lists || []).map(smartListRow).join('')}
@@ -179,6 +179,7 @@ export function wireNav() {
       return openMenu([
         ['Save something…', () => captureDialog()],
         ['New stash folder…', () => newStashFolder()],
+        ['New smart list…', () => newSmartList()],
       ], stashMenu);
     }
     if (e.target.closest('a[href]')) return;
