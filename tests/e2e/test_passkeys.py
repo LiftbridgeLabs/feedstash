@@ -29,7 +29,7 @@ def test_add_a_passkey_in_settings_then_sign_in_with_it(browser_page, start_serv
     page.click("dialog[open] [type=submit]")
     assert page.wait_for("document.querySelector('[data-passkey-list]')?.textContent.includes('Test laptop')", timeout=15)
 
-    page.js("document.querySelector('#logout-btn').click()")
+    page.sign_out()
     assert page.wait_for("document.querySelector('[data-passkey]')?.dataset.ready === 'true'", timeout=10)
     page.click("[data-passkey]")
     assert page.wait_for("!!window.reader && document.querySelector('#user-name')?.textContent === 'Owner'", timeout=20)

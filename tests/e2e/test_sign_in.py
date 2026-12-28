@@ -31,7 +31,7 @@ def test_first_run_setup_then_sign_out_and_back_in_with_the_password(browser_pag
     })()""")
     assert page.wait_for("document.querySelector('[data-account-list]').textContent.includes('kid@example.com')")
 
-    page.js("document.querySelector('#logout-btn').click()")
+    page.sign_out()
     assert page.wait_for("!!document.querySelector('form[data-login=password][data-ready]')", timeout=10)
     fill_and_submit(page, "password", email="owner@example.com", password=PASSWORD)
     assert page.wait_for("!!window.reader && document.querySelector('#user-name')?.textContent === 'Owner'", timeout=20)
@@ -92,7 +92,7 @@ def test_an_admin_invites_someone_who_makes_their_own_account(browser_page, star
     page.js("document.querySelector('dialog[open] [type=submit]').click()")
     assert page.wait_for("document.querySelector('[data-invite-list]').textContent.includes('ann@example.com')")
 
-    page.js("document.querySelector('#logout-btn').click()")
+    page.sign_out()
     assert page.wait_for("!!document.querySelector('form[data-login=password][data-ready]')", timeout=10)
     page.goto(link)
     assert page.wait_for("!!document.querySelector('form[data-login=invite][data-ready]:not([hidden])')")
@@ -101,7 +101,7 @@ def test_an_admin_invites_someone_who_makes_their_own_account(browser_page, star
     fill_and_submit(page, "invite", name="Ann", password="ann's password")
     assert page.wait_for("!!window.reader && document.querySelector('#user-name')?.textContent === 'Ann'", timeout=20)
 
-    page.js("document.querySelector('#logout-btn').click()")
+    page.sign_out()
     assert page.wait_for("!!document.querySelector('form[data-login=password][data-ready]')", timeout=10)
     page.goto(link)  # used up
     assert page.wait_for("document.querySelector('[data-invite-problem]')?.textContent.includes('has been used')")
@@ -119,7 +119,7 @@ def test_forgot_password_sends_a_link_that_sets_a_new_password(browser_page, sta
         assert page.wait_for("!!document.querySelector('form[data-login=setup][data-ready]')")
         fill_and_submit(page, "setup", name="Owner", email="owner@example.com", password=PASSWORD)
         assert page.wait_for("!!window.reader", timeout=20)
-        page.js("document.querySelector('#logout-btn').click()")
+        page.sign_out()
         assert page.wait_for("!!document.querySelector('form[data-login=password][data-ready]')", timeout=10)
 
         # "Forgot password?" swaps in the reset form, carrying the email typed so far.

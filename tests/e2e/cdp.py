@@ -15,7 +15,8 @@ class Page:
         self.ws = self._resources.enter_context(connect(ws_url, max_size=None))
         self.next_id = 0
         self.errors: list[str] = []
-        for method in ("Page.enable", "Runtime.enable", "Log.enable"):
+        self.loading: set[str] = set()  # requests the page has sent and not heard back from
+        for method in ("Page.enable", "Runtime.enable", "Log.enable", "Network.enable"):
             self.send(method)
 
     def close(self) -> None:
@@ -30,6 +31,12 @@ class Page:
             entry = params["entry"]
             if not any(source in (entry.get("url") or "") for source in IGNORED_ERROR_SOURCES):
                 self.errors.append(f"{entry['text']} {entry.get('url') or ''}")
+        elif method == "Network.requestWillBeSent":
+            if params.get("type") == "Document":
+                self.loading.clear()  # a new page: the old one's requests are gone with it
+            self.loading.add(params["requestId"])
+        elif method in ("Network.loadingFinished", "Network.loadingFailed"):
+            self.loading.discard(params["requestId"])
 
     def send(self, method: str, **params) -> dict:
         self.next_id += 1
@@ -65,6 +72,21 @@ class Page:
                 return True
             self.pump(0.2)
         return False
+
+    def settle(self, quiet: float = 0.3, timeout: float = 10) -> bool:
+        """Waits until the page has had no request under way for `quiet` seconds."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.pump(quiet)
+            if not self.loading:
+                return True
+        return False
+
+    def sign_out(self) -> None:
+        """Clicks Sign out once the page has loaded: what it's still asking for would be refused, which the browser
+        logs as an error."""
+        assert self.settle(), f"still loading: {self.loading}"
+        self.js("document.querySelector('#logout-btn').click()")
 
     def goto(self, url: str) -> None:
         self.send("Page.navigate", url=url)
