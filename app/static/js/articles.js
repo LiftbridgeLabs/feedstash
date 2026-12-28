@@ -284,38 +284,52 @@ export function toggleArticle(id) {
 
 /* ---- read & starred state: applied locally at once, sent to the server in batches */
 
-const pendingRead = new Set();
-const pendingUnread = new Set();
+// The latest choice per article that the server hasn't been sent yet. One map, so a newer choice replaces an older
+// one instead of sitting beside it; sends go one after another, so an older send can't land after a newer one.
+const pendingMarks = new Map(); // article id -> read
+const MARK_CHUNK = 1000; // the API takes 2,000 ids at a time
 let flushTimer = null;
+let flushing = Promise.resolve();
 
 export function setRead(a, read) {
   if (a.read === read) return;
   a.read = read;
   const feed = feedById(a.feed_id);
   if (feed) feed.unread = Math.max(0, feed.unread + (read ? -1 : 1));
-  (read ? pendingUnread : pendingRead).delete(a.id);
-  (read ? pendingRead : pendingUnread).add(a.id);
+  pendingMarks.set(a.id, read);
   updateItem(a);
   scheduleNavRender();
   if (!flushTimer) flushTimer = setTimeout(flushMarks, 800);
 }
 
-export async function flushMarks(keepalive = false) {
+export function flushMarks(keepalive = false) {
   clearTimeout(flushTimer);
   flushTimer = null;
-  for (const [read, pending, other] of [[true, pendingRead, pendingUnread], [false, pendingUnread, pendingRead]]) {
-    if (!pending.size) continue;
-    const ids = [...pending];
-    pending.clear();
-    try {
-      await api('POST', '/api/articles/mark', { ids, read }, { keepalive });
-    } catch (err) {
-      ids.filter((i) => !other.has(i)).forEach((i) => pending.add(i));
-      if (!keepalive) {
-        toast(`Couldn't save read state: ${err.message}`, { error: true });
-        if (!flushTimer) flushTimer = setTimeout(flushMarks, 5000);
+  if (keepalive) return sendMarks(true); // the page is going away: there's no waiting for a send in progress
+  flushing = flushing.then(() => sendMarks(false));
+  return flushing;
+}
+
+async function sendMarks(keepalive) {
+  const batch = [...pendingMarks];
+  pendingMarks.clear();
+  let failure = null;
+  for (const read of [true, false]) {
+    const ids = batch.filter(([, value]) => value === read).map(([id]) => id);
+    for (let i = 0; i < ids.length; i += MARK_CHUNK) {
+      const chunk = ids.slice(i, i + MARK_CHUNK);
+      try {
+        await api('POST', '/api/articles/mark', { ids: chunk, read }, { keepalive });
+      } catch (err) {
+        failure = err;
+        // Tried again later, except where you've chosen again since: that choice is the one to send.
+        chunk.filter((id) => !pendingMarks.has(id)).forEach((id) => pendingMarks.set(id, read));
       }
     }
+  }
+  if (failure && !keepalive) {
+    toast(`Couldn't save read state: ${failure.message}`, { error: true });
+    if (!flushTimer) flushTimer = setTimeout(flushMarks, 5000);
   }
 }
 
@@ -325,20 +339,38 @@ export function toggleRead(a) {
   setRead(a, read);
 }
 
+// One save at a time per article. Pressing again while one is on its way changes what's shown at once; the save
+// in progress then sends the latest choice when it's done, so two answers can't arrive out of order.
+const starSaves = new Map(); // article id -> { article, saved }: the row last toggled, and what the server has
+
+function showStarred(a, starred) {
+  a.starred = starred;
+  state.tree.starred_count = Math.max(0, state.tree.starred_count + (starred ? 1 : -1));
+  updateItem(a);
+  scheduleNavRender();
+}
+
 export async function toggleStar(a) {
-  const starred = !a.starred;
-  const apply = (value) => {
-    a.starred = value;
-    state.tree.starred_count = Math.max(0, state.tree.starred_count + (value ? 1 : -1));
-    updateItem(a);
-    scheduleNavRender();
-  };
-  apply(starred);
+  const before = a.starred;
+  showStarred(a, !before);
+  const running = starSaves.get(a.id);
+  if (running) {
+    running.article = a;
+    return;
+  }
+  const save = { article: a, saved: before };
+  starSaves.set(a.id, save);
   try {
-    await api('POST', `/api/articles/${a.id}/star`, { starred });
+    while (save.article.starred !== save.saved) {
+      const starred = save.article.starred;
+      await api('POST', `/api/articles/${a.id}/star`, { starred });
+      save.saved = starred;
+    }
   } catch (err) {
-    apply(!starred);
+    if (save.article.starred !== save.saved) showStarred(save.article, save.saved); // back to what the server has
     toast(err.message, { error: true });
+  } finally {
+    starSaves.delete(a.id);
   }
 }
 

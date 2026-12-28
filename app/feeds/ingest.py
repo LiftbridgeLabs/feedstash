@@ -1,6 +1,7 @@
 """Stores what the fetcher downloaded, and refreshes batches of feeds."""
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 import time
@@ -20,7 +21,7 @@ from app.feeds.parser import ParsedFeed
 from app.feeds.to_stash import stash_article
 from app.text import html_to_text
 
-log = logging.getLogger("reader.ingest")
+log = logging.getLogger("feedstash.ingest")
 
 REFRESH_CONCURRENCY = 8
 DAY_SECONDS = 86400
@@ -34,7 +35,23 @@ MAX_REST_SECONDS = 6 * 3600
 _resting: dict[str, float] = {}  # site -> time.monotonic() when it may be asked again
 # One refresh at a time talks to a site, so a press of Refresh during the scheduled round waits its turn there.
 # Every refresh (scheduler, Refresh, OPML import) runs on the server's one event loop, so asyncio locks suffice.
-_site_locks: dict[str, asyncio.Lock] = {}
+# Each site's lock is kept with how many refreshes hold or wait for it, and forgotten when that reaches zero.
+_site_locks: dict[str, list] = {}
+
+
+@contextlib.asynccontextmanager
+async def _site_turn(site: str):
+    """Holds the site's lock. The lock goes away with its last user, so a server that runs for months doesn't keep
+    one for every site anyone ever followed."""
+    entry = _site_locks.setdefault(site, [asyncio.Lock(), 0])
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            yield
+    finally:
+        entry[1] -= 1
+        if not entry[1] and _site_locks.get(site) is entry:
+            del _site_locks[site]
 
 
 _stash_has_room: Callable[[], bool] = lambda: True
@@ -100,8 +117,10 @@ def _auto_stash(conn: sqlite3.Connection, feed_id: int, article_ids: list[int], 
 def store_result(db: Database, feed: FeedFetchState, result: FetchResult, *, retention_days: int) -> int:
     now = current_time()
     with db.transaction() as conn:
-        if not feeds_repo.exists(conn, feed.id):
-            return 0  # unfollowed while we were fetching
+        if not feeds_repo.still_at(conn, feed.id, feed.url):
+            # Unfollowed while we were fetching, or pointed at another address: these entries and this ETag belong
+            # to the old one, and storing them would mix its articles into the new feed.
+            return 0
         # The same feed followed again under the address this one now ends up at, or its https one (possible before
         # 0.9.0): storing here would bring every story twice, so this older copy stops.
         twin = feeds_repo.followed_as_another(
@@ -129,9 +148,11 @@ def store_result(db: Database, feed: FeedFetchState, result: FetchResult, *, ret
         return added
 
 
-def record_error(db: Database, feed_id: int, message: str) -> None:
+def record_error(db: Database, feed_id: int, message: str, *, url: str | None = None) -> None:
+    """Keeps why a fetch failed. `url` is the address that was fetched: the error isn't kept when the feed has
+    been pointed at another one since."""
     with db.transaction() as conn:
-        feeds_repo.record_checked(conn, feed_id, fetched_at=current_time(), error=message[:500])
+        feeds_repo.record_checked(conn, feed_id, fetched_at=current_time(), error=message[:500], url=url)
 
 
 async def refresh(db: Database, feeds: Sequence[FeedFetchState], *, retention_days: int) -> int:
@@ -158,14 +179,15 @@ async def refresh(db: Database, feeds: Sequence[FeedFetchState], *, retention_da
                 except FetchError as exc:
                     message = str(exc) or "Fetch failed"
                 except Exception as exc:
-                    log.exception("Unexpected error refreshing %s", feed.url)
+                    # The site, not the address: a private feed's address can hold its key.
+                    log.exception("Unexpected error refreshing feed %d (%s)", feed.id, site)
                     message = f"Unexpected error: {exc.__class__.__name__}"
-                await asyncio.to_thread(record_error, db, feed.id, message)
+                await asyncio.to_thread(record_error, db, feed.id, message, url=feed.url)
                 return 0
 
         async def refresh_site(site: str, site_feeds: list[FeedFetchState]) -> int:
             added = 0
-            async with _site_locks.setdefault(site, asyncio.Lock()):
+            async with _site_turn(site):
                 for index, feed in enumerate(site_feeds):
                     if _resting.get(site, 0) > time.monotonic():
                         break
@@ -182,8 +204,16 @@ def rest_site(url: str, retry_after: int | None) -> None:
     """Leaves the site behind `url` alone after it said "too many requests": for as long as it asked, within limits,
     or an hour. A shorter answer never cuts a longer rest short."""
     rest = REST_SECONDS if retry_after is None else min(max(retry_after, 60), MAX_REST_SECONDS)
+    for site in [site for site, until in _resting.items() if until <= time.monotonic()]:
+        del _resting[site]  # rests that are over
     _resting[_site(url)] = max(_resting.get(_site(url), 0), time.monotonic() + rest)
     log.info("%s is rate limiting feed fetches; leaving it for %d minutes", _site(url), rest // 60)
+
+
+def site_of(url: str | None) -> str:
+    """The site an address is on, for log lines: never the address itself, whose path or query can hold a private
+    feed's key or a signed link."""
+    return _site(url or "") or "an unknown site"
 
 
 def _site(url: str) -> str:

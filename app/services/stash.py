@@ -13,6 +13,7 @@ from app.db.repositories import pages as pages_repo
 from app.db.repositories import stash_folders, stash_rules
 from app.errors import InvalidInput
 from app.feeds import to_stash
+from app.feeds.ingest import site_of
 from app.images import ImageStore
 from app.markers import split_markers
 from app.pages.fetch import Page, extract
@@ -170,7 +171,7 @@ def _sent_page(capture: Capture) -> Page | None:
     try:
         return extract(capture.page_html, url)
     except Exception:
-        log.warning("Couldn't read the page sent with %s", url, exc_info=True)
+        log.warning("Couldn't read the page sent from %s", site_of(url), exc_info=True)
         return None
 
 

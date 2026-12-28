@@ -265,9 +265,18 @@ def claim_full_text(conn: sqlite3.Connection, *, now: int, limit: int) -> list[F
     return jobs
 
 
-def reset_interrupted_full_text(conn: sqlite3.Connection) -> int:
-    """Fetches still marked as working when the server starts were cut off by the restart; they're tried again."""
-    return conn.execute("UPDATE articles SET full_status = NULL WHERE full_status = 'working'").rowcount
+FULL_TEXT_STALE_SECONDS = 10 * 60  # a fetch still "working" after this long was cut off, as for saved pages
+
+
+def reset_interrupted_full_text(conn: sqlite3.Connection, *, before: int | None = None) -> int:
+    """Fetches still marked as working when the server starts were cut off by the restart; they're tried again.
+    With `before`, only those claimed earlier than that: the ones a running server lost track of. This reads the
+    whole table, so the worker asks every few minutes, not with every claim."""
+    if before is None:
+        return conn.execute("UPDATE articles SET full_status = NULL WHERE full_status = 'working'").rowcount
+    return conn.execute(
+        "UPDATE articles SET full_status = NULL WHERE full_status = 'working' AND full_attempted_at < ?", (before,)
+    ).rowcount
 
 
 def full_text_job(conn: sqlite3.Connection, user_id: int, article_id: int) -> FullTextJob:

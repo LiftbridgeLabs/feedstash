@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-log = logging.getLogger("reader.settings")
+log = logging.getLogger("feedstash.settings")
 
 # Comma-separated in the environment ("a@x.com, b@y.com"), a list in Python.
 CommaSeparated = Annotated[list[str], NoDecode]

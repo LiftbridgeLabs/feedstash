@@ -255,3 +255,63 @@ def test_a_feed_remembers_when_it_last_brought_something_new(conn, user_id):
     # The same entries again bring nothing new, so the date stays.
     ingest.save_entries(conn, feed_id, parsed(entry("a", 500)), first_fetch=False, retention_days=90, now=2000)
     assert feeds.get(conn, user_id, feed_id).last_new_at == 1000
+
+
+def test_a_fetch_that_ends_after_the_address_changed_is_thrown_away(tmp_path):
+    db = Database(tmp_path / "reader.db")
+    db.initialize()
+    old, new = "https://old.example.com/feed", "https://new.example.com/feed"
+    with db.transaction() as conn:
+        user_id = users.upsert(conn, sub="s", email="s@example.com", name=None, picture=None)
+        feed_id = feeds.create(conn, user_id, url=old, title="A")
+    started = FeedFetchState(id=feed_id, url=old, etag=None, last_modified=None, last_fetched_at=1)
+    with db.transaction() as conn:  # the address is edited while the old one is still being fetched
+        feeds.change_source(conn, user_id, feed_id, url=new, site_url="https://new.example.com/", etag='"new"',
+                            last_modified="New", fetched_at=5)
+
+    late = FetchResult(url=old, feed=parsed(entry("from-the-old-address", None)), etag='"old"', last_modified="Old")
+    assert ingest.store_result(db, started, late, retention_days=90) == 0
+    ingest.record_error(db, feed_id, "HTTP 500", url=old)
+    with db.transaction() as conn:
+        (state,) = feeds.fetch_states_in_scope(conn, user_id, Scope("all"))
+        feed = feeds.get(conn, user_id, feed_id)
+        assert (state.url, state.etag, state.last_modified, state.last_fetched_at) == (new, '"new"', "New", 5)
+        assert feed.site_url == "https://new.example.com/" and feed.last_error is None
+        assert conn.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
+
+    # The same failure for the address it still has is kept.
+    ingest.record_error(db, feed_id, "HTTP 500", url=new)
+    with db.transaction() as conn:
+        assert feeds.get(conn, user_id, feed_id).last_error == "HTTP 500"
+
+
+def test_site_locks_and_finished_rests_are_forgotten(monkeypatch, tmp_path):
+    import time
+
+    import httpx
+
+    def respond(request):
+        return httpx.Response(200, content=RSS, headers={"content-type": "application/rss+xml"})
+
+    urls = [f"https://site{n}.example.com/feed" for n in range(3)] + ["https://site0.example.com/other"]
+    round_, _, _ = _refresh_against(monkeypatch, tmp_path, urls, respond)
+    round_()
+    assert ingest._site_locks == {}
+
+    ingest._resting["gone.example.com"] = time.monotonic() - 1  # a rest that's over
+    ingest._resting["busy.example.com"] = time.monotonic() + 600
+    ingest.rest_site("https://slow.example.com/feed", 120)
+    assert set(ingest._resting) == {"busy.example.com", "slow.example.com"}
+
+
+def test_an_unexpected_error_is_logged_without_the_feeds_address(monkeypatch, tmp_path, caplog):
+    def respond(request):
+        raise RuntimeError("boom")
+
+    round_, db, user_id = _refresh_against(
+        monkeypatch, tmp_path, ["https://private.example.com/feeds/secret-key-123.xml?token=abc987"], respond)
+    with caplog.at_level("ERROR", logger="feedstash.ingest"):
+        round_()
+    (record,) = [r for r in caplog.records if r.name == "feedstash.ingest"]
+    assert "private.example.com" in record.getMessage()
+    assert "secret-key-123" not in record.getMessage() and "abc987" not in record.getMessage()

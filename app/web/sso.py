@@ -23,7 +23,7 @@ from app.db.repositories import sign_in_providers as providers_repo
 from app.errors import InvalidInput
 from app.settings import Settings
 
-log = logging.getLogger("reader.auth")
+log = logging.getLogger("feedstash.auth")
 
 GOOGLE_DISCOVERY_URL = "https://accounts.google.com/.well-known/openid-configuration"
 DISCOVERY_SUFFIX = "/.well-known/openid-configuration"

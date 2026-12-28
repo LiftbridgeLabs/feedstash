@@ -90,6 +90,12 @@ def exists(conn: sqlite3.Connection, feed_id: int) -> bool:
     return conn.execute("SELECT 1 FROM feeds WHERE id = ?", (feed_id,)).fetchone() is not None
 
 
+def still_at(conn: sqlite3.Connection, feed_id: int, url: str) -> bool:
+    """Whether the feed is still followed at `url`, the address a fetch was started for. False once it's unfollowed
+    or its address was edited: what that fetch brought back belongs to the old address."""
+    return conn.execute("SELECT 1 FROM feeds WHERE id = ? AND url = ?", (feed_id, url)).fetchone() is not None
+
+
 # ------------------------------------------------------------------ managing
 
 
@@ -247,6 +253,12 @@ def record_success(
     )
 
 
-def record_checked(conn: sqlite3.Connection, feed_id: int, *, fetched_at: int, error: str | None) -> None:
-    """Records a fetch that produced nothing new: unchanged (error=None) or failed."""
-    conn.execute("UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ?", (fetched_at, error, feed_id))
+def record_checked(
+    conn: sqlite3.Connection, feed_id: int, *, fetched_at: int, error: str | None, url: str | None = None,
+) -> None:
+    """Records a fetch that produced nothing new: unchanged (error=None) or failed. With `url`, the address that
+    was fetched, only while the feed still has it: an old address's failure says nothing about a new one."""
+    conn.execute(
+        "UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ? AND (? IS NULL OR url = ?)",
+        (fetched_at, error, feed_id, url, url),
+    )

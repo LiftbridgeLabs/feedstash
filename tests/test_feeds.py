@@ -36,6 +36,12 @@ def test_change_a_feeds_address(api, subscriptions):
     assert unchanged["url"] == f"{feeds}/tech.xml"
 
     api.delete(f"/api/feeds/{atom['id']}")
+    # An edit is all or nothing: a good address sent with a name that's refused changes neither.
+    refused = api.patch(f"/api/feeds/{tech['id']}", json={"url": f"{feeds}/site.html", "title": "  ", "full_text": True})
+    assert refused.status_code == 400
+    unchanged = next(f for f in api.get("/api/tree").json()["feeds"] if f["id"] == tech["id"])
+    assert unchanged["url"] == f"{feeds}/tech.xml" and unchanged["full_text"] is False and unchanged["unread"] == 15
+
     changed = api.patch(f"/api/feeds/{tech['id']}", json={"url": f"{feeds}/site.html", "title": "Now Atom"}).json()
     assert changed["url"] == f"{feeds}/posts.atom"  # discovered behind the page
     assert changed["title"] == "Now Atom" and changed["folder_id"] == tech["folder_id"]

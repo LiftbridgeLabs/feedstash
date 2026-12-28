@@ -31,7 +31,7 @@ from app.errors import InvalidInput, NotFound
 from app.passwords import verify_password
 from app.settings import Settings, origin_of
 
-log = logging.getLogger("reader.passkeys")
+log = logging.getLogger("feedstash.passkeys")
 
 CEREMONY_SECONDS = 5 * 60  # how long a challenge stays usable
 NAME_LENGTH = 60

@@ -24,6 +24,11 @@ def forget_before(conn: sqlite3.Connection, prefix: str, keep: str) -> None:
     conn.execute("DELETE FROM app_settings WHERE key LIKE ? || '%' AND key < ?", (prefix, keep))
 
 
+def delete_all(conn: sqlite3.Connection, prefix: str) -> None:
+    """Deletes every key under `prefix`."""
+    conn.execute("DELETE FROM app_settings WHERE key LIKE ? || '%'", (prefix,))
+
+
 def set_many(conn: sqlite3.Connection, values: dict[str, str]) -> None:
     conn.executemany(
         "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

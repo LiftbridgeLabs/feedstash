@@ -12,6 +12,15 @@ to do first, like taking a backup. Admins see the rest of a release's notes in F
 - **Websites can't send FeedStash to your home network.** A site, feed or email could point it at an address on your
   own network, and some smart devices switch on or off when an address is opened. Now only you can: feeds you follow
   at home and pages you save from there work as before.
+- **An article you kept unread stays unread.** If saving "read" failed on a bad connection and you marked the
+  article unread meanwhile, the retry could mark it read again. Read later counts also stay right when a save fails.
+- **Editing a feed changes everything or nothing.** A new address sent with a name that was refused used to change
+  the address anyway.
+- **Changing a feed's address while it's refreshing** no longer lets articles from the old address into the feed.
+- **Full articles that got stuck are fetched again.** After an unexpected error, an article could wait until the
+  server restarted.
+- **Logs name the site, not the whole address,** when a feed or page fails unexpectedly: a private feed's address
+  can hold its key. Every log line's source now starts with `feedstash.` (some said `reader.`).
 
 ### Before you update
 - Take a backup: this update changes the database.

@@ -86,28 +86,57 @@ def _save_followed(
         return feeds_repo.get(conn, user_id, feed_id)
 
 
-async def change_url(db: Database, settings: Settings, user_id: int, feed_id: int, url: str) -> Feed:
-    """Points a followed feed at a different address (e.g. after a site moved), keeping its name, folder and
-    articles. The new address is fetched first, so a wrong one is rejected instead of breaking the feed."""
-    try:
-        async with create_client() as client:
-            result = await Fetcher(client).discover(url)
-    except FetchError as exc:
-        raise InvalidInput(str(exc)) from exc
+@dataclass(frozen=True, slots=True)
+class FeedChanges:
+    """What an edit of a followed feed asks for. None leaves a field as it is; the folder has its own flag, since
+    None there means Uncategorized."""
+
+    url: str | None = None
+    title: str | None = None
+    move: bool = False
+    folder_id: int | None = None
+    auto_stash: bool | None = None
+    full_text: bool | None = None
+    open_website: bool | None = None
+
+
+async def update(db: Database, settings: Settings, user_id: int, feed_id: int, changes: FeedChanges) -> Feed:
+    """Applies an edit of a followed feed: all of it, or none of it when any part is refused.
+
+    A new address (e.g. after a site moved) keeps the feed's name, folder and articles. It is fetched first, so a
+    wrong one is rejected instead of breaking the feed, and only then is everything saved in one transaction."""
+    result: FetchResult | None = None
+    if changes.url is not None:
+        try:
+            async with create_client() as client:
+                result = await Fetcher(client).discover(changes.url)
+        except FetchError as exc:
+            raise InvalidInput(str(exc)) from exc
 
     def save() -> Feed:
         now = current_time()
         with db.transaction() as conn:
-            feeds_repo.change_source(
-                conn, user_id, feed_id, url=result.url, site_url=result.feed.site_url, etag=result.etag,
-                last_modified=result.last_modified, fetched_at=now,
-            )
-            # Like a first fetch, the new address's backlog isn't auto-saved to the stash; unlike one, entries older
-            # than retention aren't taken, or articles the cleanup already removed would come back unread.
-            ingest.save_entries(
-                conn, feed_id, result.feed, first_fetch=True, keep_old=False, retention_days=settings.retention_days,
-                now=now, from_internet=result.from_internet,
-            )
+            if result is not None:
+                feeds_repo.change_source(
+                    conn, user_id, feed_id, url=result.url, site_url=result.feed.site_url, etag=result.etag,
+                    last_modified=result.last_modified, fetched_at=now,
+                )
+                # Like a first fetch, the new address's backlog isn't auto-saved to the stash; unlike one, entries
+                # older than retention aren't taken, or articles the cleanup already removed would come back unread.
+                ingest.save_entries(
+                    conn, feed_id, result.feed, first_fetch=True, keep_old=False,
+                    retention_days=settings.retention_days, now=now, from_internet=result.from_internet,
+                )
+            if changes.title is not None:
+                feeds_repo.rename(conn, user_id, feed_id, changes.title)
+            if changes.move:
+                feeds_repo.move(conn, user_id, feed_id, changes.folder_id)
+            if changes.auto_stash is not None:
+                feeds_repo.set_auto_stash(conn, user_id, feed_id, changes.auto_stash)
+            if changes.full_text is not None:
+                feeds_repo.set_full_text(conn, user_id, feed_id, changes.full_text)
+            if changes.open_website is not None:
+                feeds_repo.set_open_website(conn, user_id, feed_id, changes.open_website)
             return feeds_repo.get(conn, user_id, feed_id)
 
     return await asyncio.to_thread(save)

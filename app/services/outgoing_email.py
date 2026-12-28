@@ -17,7 +17,7 @@ from app.mail import smtp
 from app.mail.smtp import EmailSettings
 from app.settings import Settings
 
-log = logging.getLogger("reader.email")
+log = logging.getLogger("feedstash.email")
 
 PREFIX = "email."
 SENT_PREFIX = "sent_email."  # not under PREFIX: these are counters, not settings
@@ -78,7 +78,7 @@ def save(
 
 def clear(conn: sqlite3.Connection) -> None:
     """Removes the settings saved in the app; the environment variables (if any) apply again."""
-    conn.execute("DELETE FROM app_settings WHERE key LIKE ? || '%'", (PREFIX,))
+    app_settings_repo.delete_all(conn, PREFIX)
 
 
 def configured(db: Database, settings: Settings, secrets: SecretBox) -> bool:

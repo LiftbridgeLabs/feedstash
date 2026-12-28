@@ -15,7 +15,7 @@ from app.db.repositories import feeds as feeds_repo
 from app.feeds import ingest
 from app.settings import Settings
 
-log = logging.getLogger("reader.scheduler")
+log = logging.getLogger("feedstash.scheduler")
 
 TICK_SECONDS = 60
 PURGE_EVERY_SECONDS = 3600

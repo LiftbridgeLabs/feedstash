@@ -47,24 +47,11 @@ def reorder_feeds(body: FeedReorderIn, user: UserDep, db: DatabaseDep) -> FeedOr
 
 @router.patch("/feeds/{feed_id}", response_model=FeedOut)
 async def update_feed(feed_id: int, body: FeedUpdateIn, user: UserDep, db: DatabaseDep, settings: SettingsDep) -> FeedOut:
-    if body.url is not None:
-        await subscriptions.change_url(db, settings, user.id, feed_id, body.url)
-
-    def apply_rest():
-        with db.transaction() as conn:
-            if "title" in body.model_fields_set and body.title is not None:
-                feeds_repo.rename(conn, user.id, feed_id, body.title)
-            if "folder_id" in body.model_fields_set:
-                feeds_repo.move(conn, user.id, feed_id, body.folder_id)
-            if body.auto_stash is not None:
-                feeds_repo.set_auto_stash(conn, user.id, feed_id, body.auto_stash)
-            if body.full_text is not None:
-                feeds_repo.set_full_text(conn, user.id, feed_id, body.full_text)
-            if body.open_website is not None:
-                feeds_repo.set_open_website(conn, user.id, feed_id, body.open_website)
-            return to_schema(FeedOut, feeds_repo.get(conn, user.id, feed_id))
-
-    return await run_in_threadpool(apply_rest)
+    feed = await subscriptions.update(db, settings, user.id, feed_id, subscriptions.FeedChanges(
+        url=body.url, title=body.title, move="folder_id" in body.model_fields_set, folder_id=body.folder_id,
+        auto_stash=body.auto_stash, full_text=body.full_text, open_website=body.open_website,
+    ))
+    return to_schema(FeedOut, feed)
 
 
 @router.get("/discover", response_model=DiscoverOut)

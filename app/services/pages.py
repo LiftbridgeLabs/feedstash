@@ -18,6 +18,7 @@ from app.db.repositories import articles as articles_repo
 from app.db.repositories import items as items_repo
 from app.db.repositories import pages as pages_repo
 from app.db.repositories import search
+from app.feeds.ingest import site_of
 from app.pages.fetch import NotAWebPage, Page, PageBlocked, PageError, create_client, fetch_page
 from app.services import full_text
 
@@ -45,6 +46,7 @@ class PageWorker:
         self._db = db
         self._storage = storage  # a server at its storage limit doesn't save new page copies
         self._task: asyncio.Task | None = None
+        self._stale_checked_at = 0
 
     def start(self) -> None:
         if self._task is None:
@@ -62,9 +64,11 @@ class PageWorker:
         """Fetches the pages that are due. Returns how many were handled."""
         jobs, articles = await asyncio.to_thread(self._claim)
         if jobs or articles:
+            # Measuring storage walks the uploads folder: once per batch, and off the event loop.
+            full = bool(jobs) and await asyncio.to_thread(self._storage_full)
             async with create_client() as client:
                 await asyncio.gather(
-                    *(self._handle(client, job) for job in jobs),
+                    *(self._handle(client, job, full) for job in jobs),
                     *(self._handle_article(client, job) for job in articles),
                 )
         return len(jobs) + len(articles)
@@ -74,18 +78,31 @@ class PageWorker:
             return (pages_repo.claim(conn, now=now(), limit=BATCH_SIZE),
                     articles_repo.claim_full_text(conn, now=now(), limit=BATCH_SIZE))
 
-    def _reset_interrupted(self) -> None:
+    def _storage_full(self) -> bool:
+        return self._storage is not None and self._storage.full
+
+    def _reset_interrupted(self, *, stale_only: bool = False) -> None:
         with self._db.transaction() as conn:
-            articles_repo.reset_interrupted_full_text(conn)
+            before = now() - articles_repo.FULL_TEXT_STALE_SECONDS if stale_only else None
+            articles_repo.reset_interrupted_full_text(conn, before=before)
+
+    def _full_text_failed(self, job: FullTextJob, error: str) -> None:
+        with self._db.transaction() as conn:
+            articles_repo.save_full_text_failure(conn, job.article_id, error, now=now())
 
     async def _handle_article(self, client, job: FullTextJob) -> None:
         try:
             await full_text.fetch(self._db, client, job)
-        except Exception:
-            log.exception("Unexpected error fetching the full text of %s", job.url)
+        except Exception as exc:
+            # The site, not the address: an article's link can be a signed or private one.
+            log.exception("Unexpected error fetching the full text of article %d (%s)", job.article_id, site_of(job.url))
+            # Recorded, or the article would stay "working" and never be offered again. If even this fails, the
+            # stale check in _run picks it up.
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(self._full_text_failed, job, f"Unexpected error ({exc.__class__.__name__})")
 
-    async def _handle(self, client, job: PageJob) -> None:
-        if self._storage is not None and self._storage.full:
+    async def _handle(self, client, job: PageJob, storage_full: bool = False) -> None:
+        if storage_full:
             await asyncio.to_thread(self._failed, job, "Not saved: this server's storage is full", True)
             return
         try:
@@ -97,7 +114,7 @@ class PageWorker:
         except PageError as exc:
             await asyncio.to_thread(self._failed, job, str(exc))
         except Exception as exc:
-            log.exception("Unexpected error saving %s", job.url)
+            log.exception("Unexpected error saving the page of item %d (%s)", job.item_id, site_of(job.url))
             await asyncio.to_thread(self._failed, job, f"Unexpected error ({exc.__class__.__name__})")
         else:
             await asyncio.to_thread(self._ready, job, page)
@@ -119,6 +136,9 @@ class PageWorker:
         await asyncio.to_thread(self._reset_interrupted)
         while True:
             try:
+                if now() - self._stale_checked_at >= articles_repo.FULL_TEXT_STALE_SECONDS:
+                    self._stale_checked_at = now()
+                    await asyncio.to_thread(self._reset_interrupted, stale_only=True)
                 handled = await self.run_once()
             except asyncio.CancelledError:
                 raise

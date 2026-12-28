@@ -37,7 +37,7 @@ from app.web.schemas import (
 )
 from app.web.sso import SignIn
 
-log = logging.getLogger("reader.auth")
+log = logging.getLogger("feedstash.auth")
 
 DEV_LOGIN_SUB = "dev-login"
 SESSION_USER_KEY = "uid"

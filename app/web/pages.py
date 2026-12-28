@@ -216,8 +216,7 @@ def connect_page():
 @router.get("/healthz")
 def healthz(request: Request):
     """For container health checks: the app answers and can read its database."""
-    with request.app.state.db.transaction() as conn:
-        conn.execute("SELECT 1 FROM users LIMIT 1").fetchall()
+    request.app.state.db.check()
     return {"ok": True}
 
 

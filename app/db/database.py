@@ -31,6 +31,11 @@ class Database:
         finally:
             conn.close()
 
+    def check(self) -> None:
+        """Raises unless the database can be read: what a container's health check asks."""
+        with self.transaction() as conn:
+            conn.execute("SELECT 1 FROM users LIMIT 1").fetchall()
+
     def initialize(self) -> None:
         """Creates the database file if needed and brings the schema up to date."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
