@@ -1,19 +1,29 @@
 # Keeps the workflows' pinned actions, the Docker base image and the Python packages current, a pull request a week
-# at most each. Python updates are grouped so a week's bumps arrive (and get tested) together.
+# at most each. Python updates are grouped so a week's bumps arrive (and get tested) together, and cover the libraries
+# pulled in indirectly too: requirements.txt locks those as well, so nothing else would move them. A release has to be
+# out for a week first, long enough for a bad one to be noticed; security fixes don't wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: all
     groups:
       python:
         patterns: ["*"]

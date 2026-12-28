@@ -412,10 +412,13 @@ The background refresher, page saver and mail checker run inside the web process
 ## Tests
 
 ```bash
+pip install --require-hashes -r requirements.txt
 pip install -r requirements-dev.txt
 pytest                                           # unit tests + API tests
 READER_E2E_BROWSER="/path/to/chrome" pytest      # also run the browser tests (Chrome or Edge)
 ```
+
+`requirements.txt` is generated: change `requirements.in` and follow the note at its top.
 
 - `tests/unit/`: each layer directly (settings, parser, fetcher, migrations, repositories, passwords, accounts, images).
 - `tests/test_*.py`: the real server on a free port with a fresh database. `test_auth.py` covers setup, passwords, lockout, accounts and a full OIDC sign-in against a local test provider; `test_client_compat.py` sends requests shaped exactly like the extension, email worker and phone apps.

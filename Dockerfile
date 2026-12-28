@@ -5,9 +5,9 @@ WORKDIR /worker
 COPY clients/email-worker/package.json clients/email-worker/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY clients/email-worker/src ./src
-RUN npx --yes esbuild@0.28.2 src/index.js --bundle --format=esm --minify --outfile=/out/feedstash-email-worker.js
+RUN npx --no esbuild src/index.js --bundle --format=esm --minify --outfile=/out/feedstash-email-worker.js
 
-# Pinned to an exact image, like requirements.txt; Dependabot proposes updates.
+# Pinned to an exact image, like the libraries in requirements.txt; Dependabot proposes updates.
 FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 ARG VERSION=dev
@@ -32,8 +32,9 @@ ENV FEEDSTASH_VERSION=${VERSION} \
 WORKDIR /srv
 
 COPY requirements.txt .
+# Only the exact files requirements.txt lists: one that isn't in it, or doesn't match its checksum, fails the build.
 # pip has done its job once the packages are in. It carries its own older copies of other libraries, so it goes.
-RUN pip install -r requirements.txt \
+RUN pip install --require-hashes -r requirements.txt \
     && python -m pip uninstall -y pip \
     && rm -rf "$(python -c 'import ensurepip, os; print(os.path.dirname(ensurepip.__file__))')"
 

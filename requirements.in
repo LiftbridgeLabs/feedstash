@@ -1,0 +1,21 @@
+# The libraries FeedStash uses itself. requirements.txt is made from this file: every library these pull in as well,
+# each at one version with its checksums, so an image ships exactly what was tested and scanned. Dependabot updates
+# both. After changing this file by hand, with Python 3.13 and pip-tools:
+#   pip-compile --generate-hashes --strip-extras --allow-unsafe requirements.in
+fastapi==0.168.3
+pydantic-settings==2.16.4
+uvicorn[standard]==0.58.0
+httpx==0.29.0
+# httpx checks certificates against certifi's list. 2026.10.19 dropped the eMudhra intermediates whose private keys
+# were found to be recoverable (disclosed 2026-10-20); pinned so no build can pick up an older list.
+certifi==2026.11.20
+feedparser==6.0.14
+Authlib==1.9.12
+itsdangerous==2.2.0
+python-multipart==0.0.37
+defusedxml==0.7.1
+segno==1.6.6
+trafilatura==2.4.0
+cryptography==51.0.1
+# Passkeys (WebAuthn): Duo Labs' py_webauthn.
+webauthn==3.1.0
